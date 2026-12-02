@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout cb0462cbe5e54f7db94d91a5986ecd32ce65943b
+    git checkout 5bb2ab10c969208c7d796d345244d6112863b3ee
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -1621,7 +1621,7 @@ if win:
 win32_win64:
     git clone https://github.com/desktop-app/qt6_windows7_patches.git qt6_windows7
     cd qt6_windows7
-    git checkout fd8d5035b25bce04b849b6f87818ad3a2ba66c7d
+    git checkout 490ce32664ead3ee0df080e8707bcc6c16cce96a
 """)
 
 if win:
