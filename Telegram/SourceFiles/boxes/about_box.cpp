@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/update_checker.h"
 #include "core/version.h"
 #include "lang/lang_keys.h"
+#include "mtproto/vless/vless_transport.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
@@ -66,7 +67,7 @@ rpl::producer<TextWithEntities> Text3() {
 } // namespace
 
 void AboutBox(not_null<Ui::GenericBox*> box) {
-	box->setTitle(u"Telegram Desktop"_q);
+	box->setTitle(u"VlessGram Desktop"_q);
 
 	auto layout = box->verticalLayout();
 
@@ -128,6 +129,11 @@ void AboutBox(not_null<Ui::GenericBox*> box) {
 	addText(Text1());
 	addText(Text2());
 	addText(Text3());
+	addText(rpl::single(TextWithEntities{
+		u"VlessGram built on Telegram Desktop + embedded Xray-core ("_q
+			+ MTP::Vless::Transport::GetVersion()
+			+ u")"_q,
+	}));
 
 	box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 

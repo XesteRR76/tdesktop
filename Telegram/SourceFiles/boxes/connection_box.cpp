@@ -20,6 +20,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_session.h"
 #include "mtproto/web_proxy/web_proxy_transport.h"
+#include "mtproto/vless/vless_transport.h"
+#include "boxes/vless_proxy_box.h"
 #include "mtproto/facade.h"
 #include "mtproto/mtproto_config.h"
 #include "mtproto/proxy_check.h"
@@ -101,7 +103,7 @@ struct TopButtonMenuState {
 [[nodiscard]] std::vector<QString> ExtractLinkCandidates(const QString &input) {
 	auto urls = std::vector<QString>();
 	static const auto urlRegex = QRegularExpression(
-		R"((?:https?:\/\/[^\s]+|tg:\/\/[^\s]+|(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/[^\s]+))",
+		R"((?:https?:\/\/[^\s]+|tg:\/\/[^\s]+|vless:\/\/[^\s]+|(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/[^\s]+))",
 		QRegularExpression::CaseInsensitiveOption);
 
 	auto it = urlRegex.globalMatch(input);
@@ -116,7 +118,8 @@ struct TopButtonMenuState {
 	using Type = ProxyData::Type;
 	return (proxy.type == Type::Socks5)
 		|| (proxy.type == Type::Mtproto)
-		|| (proxy.type == Type::Web);
+		|| (proxy.type == Type::Web)
+		|| (proxy.type == Type::Vless);
 }
 
 [[nodiscard]] QString ProxyDataToQueryPath(const ProxyData &proxy) {
@@ -126,6 +129,7 @@ struct TopButtonMenuState {
 		case Type::Socks5: return u"socks"_q;
 		case Type::Mtproto: return u"proxy"_q;
 		case Type::Web: return u"webproxy"_q;
+		case Type::Vless: return QString();
 		case Type::None:
 		case Type::Http: return QString();
 		}
@@ -153,6 +157,9 @@ struct TopButtonMenuState {
 }
 
 [[nodiscard]] QString ProxyDataToLocalLink(const ProxyData &proxy) {
+	if (proxy.type == ProxyData::Type::Vless) {
+		return MTP::Vless::Transport::BuildLink(proxy.password);
+	}
 	const auto queryPath = ProxyDataToQueryPath(proxy);
 	return queryPath.isEmpty() ? QString() : (u"tg://"_q + queryPath);
 }
@@ -160,6 +167,9 @@ struct TopButtonMenuState {
 [[nodiscard]] QString ProxyDataToPublicLink(
 		not_null<Main::Account*> account,
 		const ProxyData &proxy) {
+	if (proxy.type == ProxyData::Type::Vless) {
+		return ProxyDataToLocalLink(proxy);
+	}
 	const auto queryPath = ProxyDataToQueryPath(proxy);
 	if (queryPath.isEmpty()) {
 		return QString();
@@ -345,6 +355,25 @@ void ShareProxy(
 [[nodiscard]] ProxyData ProxyDataFromFields(
 		ProxyData::Type type,
 		const QMap<QString, QString> &fields) {
+	if (type == ProxyData::Type::Vless) {
+		const auto uri = fields.value(u"uri"_q);
+		if (uri.isEmpty()) {
+			return ProxyData();
+		}
+		const auto parsed = MTP::Vless::Transport::ParseInput(uri);
+		if (!parsed.ok) {
+			return ProxyData();
+		}
+		auto proxy = ProxyData();
+		proxy.type = ProxyData::Type::Vless;
+		proxy.host = parsed.address;
+		proxy.port = parsed.port;
+		proxy.user = parsed.name.isEmpty()
+			? MTP::Vless::Transport::SummaryBadge(parsed)
+			: (parsed.name + u" ("_q + MTP::Vless::Transport::SummaryBadge(parsed) + ')');
+		proxy.password = parsed.rawJson;
+		return proxy;
+	}
 	auto proxy = ProxyData();
 	proxy.type = type;
 	const auto web = (type == ProxyData::Type::Web);
@@ -372,13 +401,18 @@ void ShareProxy(
 };
 
 [[nodiscard]] ProxyData ProxyDataFromLocalUrl(const QString &local) {
+	if (local.startsWith(u"vless://"_q, Qt::CaseInsensitive)) {
+		return ProxyDataFromFields(ProxyData::Type::Vless, { { u"uri"_q, local } });
+	}
 	const auto protocol = u"tg://"_q;
 	const auto proxyString = u"proxy"_q;
 	const auto socksString = u"socks"_q;
 	const auto webproxyString = u"webproxy"_q;
+	const auto vlessString = u"vless"_q;
 	if (!local.startsWith(protocol + proxyString, Qt::CaseInsensitive)
 		&& !local.startsWith(protocol + socksString, Qt::CaseInsensitive)
-		&& !local.startsWith(protocol + webproxyString, Qt::CaseInsensitive)) {
+		&& !local.startsWith(protocol + webproxyString, Qt::CaseInsensitive)
+		&& !local.startsWith(protocol + vlessString, Qt::CaseInsensitive)) {
 		return ProxyData();
 	}
 	const auto command = base::StringViewMid(local, protocol.size(), 8192);
@@ -388,14 +422,17 @@ void ShareProxy(
 		const auto midExpression = base::StringViewMid(expression, 1);
 		const auto isSocks = midExpression.startsWith(socksString);
 		const auto isWeb = midExpression.startsWith(webproxyString);
-		if (!midExpression.startsWith(proxyString) && !isSocks && !isWeb) {
+		const auto isVless = midExpression.startsWith(vlessString);
+		if (!midExpression.startsWith(proxyString) && !isSocks && !isWeb && !isVless) {
 			continue;
 		}
 		const auto match = regex_match(expression, command, options);
 		if (!match) {
 			continue;
 		}
-		const auto type = isWeb
+		const auto type = isVless
+			? ProxyData::Type::Vless
+			: isWeb
 			? ProxyData::Type::Web
 			: isSocks
 			? ProxyData::Type::Socks5
@@ -424,13 +461,38 @@ void ShareProxy(
 void AddProxyFromClipboard(
 		not_null<ProxiesBoxController*> controller,
 		std::shared_ptr<Ui::Show> show) {
+	const auto clipText = QGuiApplication::clipboard()->text().trimmed();
+	if (clipText.startsWith('{') || clipText.startsWith('[')) {
+		const auto parsed = MTP::Vless::Transport::ParseBatch(clipText);
+		int added = 0;
+		for (const auto &p : parsed) {
+			if (!p.ok) continue;
+			ProxyData proxy;
+			proxy.type = ProxyData::Type::Vless;
+			proxy.host = p.address;
+			proxy.port = p.port;
+			proxy.user = p.name.isEmpty()
+				? MTP::Vless::Transport::SummaryBadge(p)
+				: (p.name + u" ("_q + MTP::Vless::Transport::SummaryBadge(p) + ')');
+			proxy.password = p.rawJson;
+			if (!controller->contains(proxy)) {
+				controller->addNewItem(proxy);
+			}
+			++added;
+		}
+		if (added > 0) {
+			show->showToast(tr::lng_proxy_add_from_clipboard_good_toast(tr::now));
+			return;
+		}
+	}
+
 	const auto proxyString = u"proxy"_q;
 	const auto socksString = u"socks"_q;
 	const auto webproxyString = u"webproxy"_q;
+	const auto vlessString = u"vless"_q;
 	const auto protocol = u"tg://"_q;
 
-	const auto maybeUrls = ExtractLinkCandidates(
-		QGuiApplication::clipboard()->text());
+	const auto maybeUrls = ExtractLinkCandidates(clipText);
 	const auto isSingle = maybeUrls.size() == 1;
 
 	enum class Result {
@@ -447,7 +509,11 @@ void AddProxyFromClipboard(
 			|| local.startsWith(protocol + socksString, Qt::CaseInsensitive)
 			|| local.startsWith(
 				protocol + webproxyString,
-				Qt::CaseInsensitive);
+				Qt::CaseInsensitive)
+			|| local.startsWith(
+				protocol + vlessString,
+				Qt::CaseInsensitive)
+			|| local.startsWith(u"vless://"_q, Qt::CaseInsensitive);
 		if (!isProxyLink) {
 			return Result::Failed;
 		}
@@ -713,6 +779,7 @@ private:
 	not_null<ProxiesBoxController*> _controller;
 	Core::SettingsProxy &_settings;
 	QPointer<Ui::Checkbox> _tryIPv6;
+	QPointer<Ui::Checkbox> _vlessStrictMode;
 	std::shared_ptr<Ui::RadioenumGroup<ProxyData::Settings>> _proxySettings;
 	QPointer<Ui::SlideWrap<Ui::Checkbox>> _proxyRotation;
 	QPointer<Ui::SlideWrap<Ui::VerticalLayout>> _proxyRotationOptions;
@@ -799,6 +866,9 @@ private:
 	QPointer<Ui::SlideWrap<Ui::VerticalLayout>> _webAddress;
 	QPointer<Ui::SlideWrap<Ui::VerticalLayout>> _credentials;
 	QPointer<Ui::SlideWrap<Ui::VerticalLayout>> _mtprotoCredentials;
+	QPointer<Ui::SlideWrap<Ui::VerticalLayout>> _vlessCredentials;
+	std::unique_ptr<VlessUi::EditorPanel> _vlessEditor;
+	ProxyData _initialData;
 
 };
 
@@ -1318,6 +1388,24 @@ void ProxiesBox::setupTopButton() {
 			.handler = [=] { AddProxyFromClipboard(_controller, uiShow()); },
 			.icon = &st::menuIconImportTheme,
 		});
+		addAction({
+			.text = VlessUi::Tr("Import VLESS / Xray JSON", "Импорт VLESS / Xray JSON"),
+			.handler = [=] {
+				VlessUi::ShowBatchImportBox(uiShow(), [=](const ProxyData &proxy) {
+					if (!_controller->contains(proxy)) {
+						_controller->addNewItem(proxy);
+					}
+				});
+			},
+			.icon = &st::menuIconImportTheme,
+		});
+		addAction({
+			.text = VlessUi::Tr("VLESS Stats & Diagnostics", "Статистика и диагностика VLESS"),
+			.handler = [=] {
+				VlessUi::ShowDiagnosticsBox(uiShow(), _settings);
+			},
+			.icon = &st::menuIconInfo,
+		});
 		if (!_rows.empty()) {
 			addAction({
 				.text = tr::lng_group_invite_context_delete_all(tr::now),
@@ -1354,6 +1442,14 @@ void ProxiesBox::setupContent() {
 			inner,
 			tr::lng_connection_try_ipv6(tr::now),
 			_settings.tryIPv6()),
+		st::proxyTryIPv6Padding);
+	_vlessStrictMode = inner->add(
+		object_ptr<Ui::Checkbox>(
+			inner,
+			VlessUi::Tr(
+				"VLESS Strict Mode (no fallback)",
+				"Строгий режим VLESS (без fallback)"),
+			_settings.vlessStrictMode()),
 		st::proxyTryIPv6Padding);
 	_proxySettings
 		= std::make_shared<Ui::RadioenumGroup<ProxyData::Settings>>(
@@ -1447,6 +1543,11 @@ void ProxiesBox::setupContent() {
 	) | rpl::on_next([=](bool checked) {
 		_controller->setTryIPv6(checked);
 	}, _tryIPv6->lifetime());
+	_vlessStrictMode->checkedChanges(
+	) | rpl::on_next([=](bool checked) {
+		Core::App().settings().proxy().setVlessStrictMode(checked);
+		Local::writeSettings();
+	}, _vlessStrictMode->lifetime());
 
 	_controller->proxySettingsValue(
 	) | rpl::on_next([=](ProxyData::Settings value) {
@@ -1929,7 +2030,8 @@ void ProxyBox::refreshButtons() {
 	if (_allowShare
 		&& (type == Type::Socks5
 			|| type == Type::Mtproto
-			|| type == Type::Web)) {
+			|| type == Type::Web
+			|| type == Type::Vless)) {
 		addLeftButton(tr::lng_proxy_share(), [=] { share(); });
 	}
 }
@@ -1951,12 +2053,26 @@ ProxyData ProxyBox::collectData() {
 	auto result = ProxyData();
 	result.type = _type->current();
 	const auto web = (result.type == Type::Web);
+	const auto vless = (result.type == Type::Vless);
 	result.host = web
 		? QString()
 		: _host->getLastText().trimmed();
 	result.port = web
 		? 443
 		: _port->getLastText().trimmed().toInt();
+	if (vless) {
+		if (result.host.isEmpty()) {
+			_host->showError();
+			return ProxyData();
+		} else if (!result.port || result.port > 65535) {
+			_port->showError();
+			return ProxyData();
+		}
+		if (_vlessEditor) {
+			return _vlessEditor->buildProxyData(result.host, result.port);
+		}
+		return ProxyData();
+	}
 	result.user = (result.type == Type::Mtproto || web)
 		? QString()
 		: _user->getLastText();
@@ -1997,6 +2113,7 @@ void ProxyBox::setupTypes() {
 		{ Type::Socks5, u"SOCKS5"_q },
 		{ Type::Http, u"HTTP"_q },
 		{ Type::Web, u"WEB"_q },
+		{ Type::Vless, u"VLESS"_q },
 	};
 	for (const auto &[type, label] : types) {
 		_content->add(
@@ -2169,8 +2286,38 @@ void ProxyBox::setupControls(const ProxyData &data) {
 	setupCredentials(data);
 	setupMtprotoCredentials(data);
 
+	_initialData = data;
+	_vlessCredentials = _content->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			_content,
+			object_ptr<Ui::VerticalLayout>(_content)));
+	{
+		const auto vlessLayout = _vlessCredentials->entity();
+		_vlessEditor = std::make_unique<VlessUi::EditorPanel>(
+			vlessLayout,
+			uiShow(),
+			[=](const MTP::Vless::ParsedProfile &imported) {
+				_host->setText(imported.address);
+				_port->setText(QString::number(imported.port));
+			});
+		_vlessEditor->loadFromData(data);
+		vlessLayout->add(
+			object_ptr<Ui::RoundButton>(
+				vlessLayout,
+				rpl::single(VlessUi::Tr("Test 3-Stage (TCP / Xray / MTProto)", "Проверить (TCP / Xray / MTProto)")),
+				st::defaultBoxButton),
+			st::proxyEditInputPadding
+		)->setClickedCallback([=] {
+			const auto built = collectData();
+			if (built.valid()) {
+				VlessUi::ShowProbeBox(uiShow(), built.password);
+			}
+		});
+	}
+
 	const auto handleType = [=](Type type) {
 		const auto web = (type == Type::Web);
+		const auto vless = (type == Type::Vless);
 		const auto credentialsShown
 			= (type == Type::Http || type == Type::Socks5);
 		const auto mtprotoShown = (type == Type::Mtproto || web);
@@ -2178,6 +2325,9 @@ void ProxyBox::setupControls(const ProxyData &data) {
 		_webAddress->toggle(web, anim::type::instant);
 		_credentials->toggle(credentialsShown, anim::type::instant);
 		_mtprotoCredentials->toggle(mtprotoShown, anim::type::instant);
+		if (_vlessCredentials) {
+			_vlessCredentials->toggle(vless, anim::type::instant);
+		}
 		_aboutSponsored->toggle(mtprotoShown, anim::type::instant);
 		const auto credentialsPolicy = credentialsShown
 			? Qt::StrongFocus
@@ -2383,6 +2533,16 @@ void ProxiesBoxController::ShowApplyConfirmation(
 			add(proxy.password, tr::lng_proxy_box_password());
 		} else if (type == Type::Mtproto || type == Type::Web) {
 			add(proxy.password, tr::lng_proxy_box_secret());
+		} else if (type == Type::Vless) {
+			const auto p = MTP::Vless::Transport::ParseInput(proxy.password);
+			if (!p.name.isEmpty()) {
+				add(p.name, VlessUi::Tr("Profile", "Профиль"));
+			}
+			add(MTP::Vless::Transport::SummaryBadge(p), VlessUi::Tr("Transport", "Транспорт"));
+			add(MTP::Vless::Transport::MaskedUuid(p.uuid), u"UUID"_q);
+			if (!p.sni.isEmpty()) {
+				add(p.sni, u"SNI"_q);
+			}
 		}
 
 		if (type != Type::Web) {
@@ -2936,6 +3096,7 @@ void ProxiesBoxController::updateView(const Item &item) {
 		case Type::Socks5: return u"SOCKS5"_q;
 		case Type::Mtproto: return u"MTPROTO"_q;
 		case Type::Web: return u"WEB"_q;
+		case Type::Vless: return u"VLESS"_q;
 		}
 		Unexpected("Proxy type in ProxiesBoxController::updateView.");
 	}();
@@ -2967,6 +3128,8 @@ void ProxiesBoxController::updateView(const Item &item) {
 		type,
 		((item.data.type == Type::Web)
 			? item.data.webAddress()
+			: (item.data.type == Type::Vless && !item.data.user.isEmpty())
+			? (item.data.user + u" · "_q + item.data.host)
 			: item.data.host),
 		item.data.port,
 		item.ping,

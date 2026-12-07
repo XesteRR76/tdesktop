@@ -23,6 +23,7 @@ struct ProxyData {
 		Http,
 		Mtproto,
 		Web,
+		Vless,
 	};
 	enum class Status {
 		Valid,

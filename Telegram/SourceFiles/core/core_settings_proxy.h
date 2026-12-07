@@ -40,6 +40,9 @@ public:
 	[[nodiscard]] bool useProxyForCalls() const;
 	void setUseProxyForCalls(bool value);
 
+	[[nodiscard]] bool vlessStrictMode() const;
+	void setVlessStrictMode(bool value);
+
 	[[nodiscard]] bool proxyRotationEnabled() const;
 	void setProxyRotationEnabled(bool value);
 
@@ -76,6 +79,7 @@ public:
 private:
 	bool _tryIPv6 = false;
 	bool _useProxyForCalls = false;
+	bool _vlessStrictMode = true;
 	bool _proxyRotationEnabled = false;
 	bool _checkIpWarningShown = false;
 	int _proxyRotationTimeout = kDefaultProxyRotationTimeout;

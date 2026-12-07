@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/qt/qt_string_view.h"
 
 #include <QtCore/QCryptographicHash>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 #include <QtCore/QMessageAuthenticationCode>
 #include <QtCore/QUrl>
 #include <QtCore/QUrlQuery>
@@ -497,6 +499,20 @@ ProxyData::Status ProxyData::status() const {
 		return Status::Invalid;
 	} else if (type == Type::Mtproto) {
 		return MtprotoPasswordStatus(password);
+	} else if (type == Type::Vless) {
+		if (port > 65535 || password.trimmed().isEmpty()) {
+			return Status::Invalid;
+		}
+		const auto doc = QJsonDocument::fromJson(password.toUtf8());
+		if (!doc.isObject()) {
+			return Status::Invalid;
+		}
+		const auto obj = doc.object();
+		if (obj.value(u"address"_q).toString().isEmpty()
+			|| obj.value(u"uuid"_q).toString().isEmpty()) {
+			return Status::Invalid;
+		}
+		return Status::Valid;
 	}
 	return Status::Valid;
 }
@@ -572,7 +588,8 @@ QNetworkProxy ToNetworkProxy(const ProxyData &proxy) {
 	if (proxy.type == ProxyData::Type::None) {
 		return QNetworkProxy::DefaultProxy;
 	} else if (proxy.type == ProxyData::Type::Mtproto
-		|| proxy.type == ProxyData::Type::Web) {
+		|| proxy.type == ProxyData::Type::Web
+		|| proxy.type == ProxyData::Type::Vless) {
 		return QNetworkProxy::NoProxy;
 	}
 	return QNetworkProxy(

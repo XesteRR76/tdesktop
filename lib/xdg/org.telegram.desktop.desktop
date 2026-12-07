@@ -1,15 +1,15 @@
 [Desktop Entry]
-Name=Telegram
-Comment=New era of messaging
+Name=VlessGram
+Comment=Telegram Desktop client with native in-process VLESS (Xray-core)
 TryExec=Telegram
 Exec=Telegram -- %U
 Icon=org.telegram.desktop
 Terminal=false
-StartupWMClass=TelegramDesktop
+StartupWMClass=VlessGramDesktop
 Type=Application
 Categories=Chat;Network;InstantMessaging;Qt;
-MimeType=x-scheme-handler/tg;x-scheme-handler/tonsite;x-scheme-handler/ton;
-Keywords=tg;chat;im;messaging;messenger;sms;tdesktop;
+MimeType=x-scheme-handler/tg;x-scheme-handler/tonsite;x-scheme-handler/ton;x-scheme-handler/vless;
+Keywords=tg;chat;im;messaging;messenger;vless;xray;vlessgram;
 Actions=quit;
 DBusActivatable=true
 SingleMainWindow=true
@@ -18,5 +18,5 @@ X-GNOME-SingleWindow=true
 
 [Desktop Action quit]
 Exec=Telegram -quit
-Name=Quit Telegram
+Name=Quit VlessGram
 Icon=application-exit

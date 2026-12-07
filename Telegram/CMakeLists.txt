@@ -581,6 +581,8 @@ PRIVATE
     calls/group/calls_volume_item.h
     calls/calls_box_controller.cpp
     calls/calls_box_controller.h
+    boxes/vless_proxy_box.cpp
+    boxes/vless_proxy_box.h
     calls/calls_call.cpp
     calls/calls_call.h
     calls/calls_emoji_fingerprint.cpp
@@ -1873,8 +1875,13 @@ PRIVATE
     mtproto/core_types.h
     mtproto/dedicated_file_loader.cpp
     mtproto/dedicated_file_loader.h
+    mtproto/details/mtproto_vless_socket.cpp
+    mtproto/details/mtproto_vless_socket.h
     mtproto/details/mtproto_web_proxy_socket.cpp
     mtproto/details/mtproto_web_proxy_socket.h
+    mtproto/vless/vless_core.h
+    mtproto/vless/vless_transport.cpp
+    mtproto/vless/vless_transport.h
     mtproto/facade.cpp
     mtproto/facade.h
     mtproto/mtp_instance.cpp
@@ -3158,6 +3165,44 @@ target_sources(Telegram PRIVATE ${entitlement_sources})
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/Telegram PREFIX Resources FILES ${entitlement_sources})
 
 target_include_directories(Telegram PRIVATE ${src_loc})
+
+set(VLESSCORE_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../core/include" CACHE PATH "Path to vless_core.h")
+if (EXISTS "${VLESSCORE_INCLUDE_DIR}/vless_core.h")
+    target_include_directories(Telegram PRIVATE "${VLESSCORE_INCLUDE_DIR}")
+else()
+    target_include_directories(Telegram PRIVATE "${src_loc}/mtproto/vless")
+endif()
+
+set(VLESSCORE_LIB "" CACHE FILEPATH "Path to prebuilt libvlesscore.so or vlesscore.lib")
+if (NOT VLESSCORE_LIB)
+    if (WIN32)
+        find_library(VLESSCORE_LIB
+            NAMES vlesscore libvlesscore
+            PATHS
+                "${CMAKE_CURRENT_SOURCE_DIR}/../../core/prebuilt/windows-x64"
+                "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/vlesscore"
+        )
+    else()
+        find_library(VLESSCORE_LIB
+            NAMES vlesscore libvlesscore
+            PATHS
+                "${CMAKE_CURRENT_SOURCE_DIR}/../../core"
+                "${CMAKE_CURRENT_SOURCE_DIR}/../../core/prebuilt/linux-x64"
+                "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/vlesscore"
+                "/usr/lib"
+                "/usr/local/lib"
+        )
+    endif()
+endif()
+if (VLESSCORE_LIB)
+    target_link_libraries(Telegram PRIVATE "${VLESSCORE_LIB}")
+else()
+    message(FATAL_ERROR "VLESSCORE_LIB not found. Set -DVLESSCORE_LIB=/path/to/libvlesscore.so or vlesscore.lib")
+endif()
+if (UNIX AND NOT APPLE)
+    set_property(TARGET Telegram APPEND PROPERTY BUILD_RPATH "$ORIGIN")
+    set_property(TARGET Telegram APPEND PROPERTY INSTALL_RPATH "$ORIGIN:/usr/lib/vlessgram")
+endif()
 
 target_compile_definitions(Telegram
 PRIVATE

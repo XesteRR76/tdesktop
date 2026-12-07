@@ -440,6 +440,23 @@ bool ApplyWebProxy(
 	return true;
 }
 
+bool ApplyVlessProxy(
+		Window::SessionController *controller,
+		const Match &match,
+		const QVariant &context) {
+	const auto params = url_parse_params(
+		match->captured(1),
+		qthelp::UrlParamNameTransform::ToLower);
+	ProxiesBoxController::ShowApplyConfirmation(
+		controller,
+		MTP::ProxyData::Type::Vless,
+		params);
+	if (controller) {
+		controller->window().activate();
+	}
+	return true;
+}
+
 bool ShowPassportForm(
 		Window::SessionController *controller,
 		const QMap<QString, QString> &params) {
@@ -1896,6 +1913,10 @@ const std::vector<LocalUrlHandler> &LocalUrlHandlers() {
 			ApplyWebProxy
 		},
 		{
+			u"^vless/?\\?(.+)$"_q,
+			ApplyVlessProxy
+		},
+		{
 			u"^passport/?\\?(.+)(#|$)"_q,
 			ShowPassport
 		},
@@ -2066,6 +2087,9 @@ QString TryConvertUrlToLocal(QString url) {
 		return u"tg://sendgrams?startapp="_q
 			+ Wallet::TonConnectStartParam(
 				(query < 0) ? QString() : url.mid(query + 1));
+	}
+	if (url.startsWith(u"vless://"_q, Qt::CaseInsensitive)) {
+		return u"tg://vless?uri="_q + qthelp::url_encode(url);
 	}
 
 	using namespace qthelp;

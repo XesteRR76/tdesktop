@@ -53,6 +53,7 @@ namespace {
 		case 2: return MTP::ProxyData::Type::Http;
 		case 3: return MTP::ProxyData::Type::Mtproto;
 		case 4: return MTP::ProxyData::Type::Web;
+		case 5: return MTP::ProxyData::Type::Vless;
 		}
 		return MTP::ProxyData::Type::None;
 	}();
@@ -76,6 +77,7 @@ namespace {
 			case MTP::ProxyData::Type::Http: return 2;
 			case MTP::ProxyData::Type::Mtproto: return 3;
 			case MTP::ProxyData::Type::Web: return 4;
+			case MTP::ProxyData::Type::Vless: return 5;
 			}
 			Unexpected("Bad type in SerializeProxyData");
 		}();
@@ -147,6 +149,7 @@ QByteArray SettingsProxy::serialize() const {
 	for (const auto index : _proxyRotationPreferredIndices) {
 		stream << qint32(index);
 	}
+	stream << qint32(_vlessStrictMode ? 1 : 0);
 	return std::move(stream).result();
 }
 
@@ -219,6 +222,11 @@ bool SettingsProxy::setFromSerialized(const QByteArray &serialized) {
 		}
 	}
 
+	auto vlessStrictMode = qint32(1);
+	if (!stream.atEnd()) {
+		stream >> vlessStrictMode;
+	}
+
 	if (!stream.ok()) {
 		LOG(("App Error: "
 			"Bad data for Core::SettingsProxy::setFromSerialized()"));
@@ -227,6 +235,7 @@ bool SettingsProxy::setFromSerialized(const QByteArray &serialized) {
 
 	_tryIPv6 = (tryIPv6 == 1);
 	_useProxyForCalls = (useProxyForCalls == 1);
+	_vlessStrictMode = (vlessStrictMode != 0);
 	_checkIpWarningShown = (checkIpWarningShown == 1);
 	_proxyRotationEnabled = (proxyRotationEnabled == 1);
 	setProxyRotationTimeout(proxyRotationTimeout);
@@ -312,6 +321,14 @@ bool SettingsProxy::useProxyForCalls() const {
 
 void SettingsProxy::setUseProxyForCalls(bool value) {
 	_useProxyForCalls = value;
+}
+
+bool SettingsProxy::vlessStrictMode() const {
+	return _vlessStrictMode;
+}
+
+void SettingsProxy::setVlessStrictMode(bool value) {
+	_vlessStrictMode = value;
 }
 
 bool SettingsProxy::proxyRotationEnabled() const {

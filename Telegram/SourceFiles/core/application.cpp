@@ -71,6 +71,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_dc_options.h"
 #include "mtproto/mtproto_config.h"
 #include "mtproto/web_proxy/web_proxy_transport.h"
+#include "mtproto/vless/vless_transport.h"
 #include "speech/speech_catalog.h"
 #include "media/audio/media_audio_track.h"
 #include "media/player/media_player_instance.h"
@@ -2114,6 +2115,11 @@ void Application::refreshGlobalProxy() {
 		MTP::WebProxy::Transport::Activate(proxy);
 	} else {
 		MTP::WebProxy::Transport::Deactivate();
+	}
+	if (proxy.type == MTP::ProxyData::Type::Vless && proxy.valid()) {
+		MTP::Vless::Transport::ApplyConfig(proxy.password);
+	} else {
+		MTP::Vless::Transport::ApplyConfig(QString());
 	}
 	Sandbox::Instance().refreshGlobalProxy();
 }

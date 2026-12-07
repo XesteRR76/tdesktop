@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/connection_tcp.h"
 
 #include "mtproto/details/mtproto_abstract_socket.h"
+#include "mtproto/details/mtproto_vless_socket.h"
 #include "mtproto/details/mtproto_web_proxy_socket.h"
 #include "base/bytes.h"
 #include "base/openssl_help.h"
@@ -533,6 +534,8 @@ void TcpConnection::connectToServer(
 	}
 	_socket = (_proxy.type == ProxyData::Type::Web)
 		? std::make_unique<WebProxySocket>(thread(), _proxy)
+		: (_proxy.type == ProxyData::Type::Vless)
+		? std::make_unique<VlessSocket>(thread(), _proxy)
 		: AbstractSocket::Create(
 			thread(),
 			secret,
@@ -548,6 +551,8 @@ void TcpConnection::connectToServer(
 				? "mtproxy "
 				: (_proxy.type == ProxyData::Type::Web)
 				? "webproxy "
+				: (_proxy.type == ProxyData::Type::Vless)
+				? "vless "
 				: "",
 			_address)
 		.arg(_port)
