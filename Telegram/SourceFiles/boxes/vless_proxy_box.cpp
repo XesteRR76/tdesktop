@@ -1,6 +1,7 @@
 #include "boxes/vless_proxy_box.h"
 
 #include "base/timer.h"
+#include "boxes/abstract_box.h"
 #include "core/application.h"
 #include "core/core_settings_proxy.h"
 #include "lang/lang_instance.h"
@@ -69,28 +70,8 @@ void AddFieldLabel(not_null<Ui::VerticalLayout*> parent, const QString &text) {
 QPointer<Ui::InputField> AddSingleInput(
 		not_null<Ui::VerticalLayout*> parent,
 		const QString &label,
-		const QString &placeholder,
-		bool password = false) {
+		const QString &placeholder) {
 	AddFieldLabel(parent, label);
-	if (password) {
-		auto wrap = object_ptr<Ui::RpWidget>(parent);
-		auto pass = Ui::CreateChild<Ui::PasswordInput>(
-			wrap.data(),
-			st::connectionPasswordInputField,
-			rpl::single(placeholder),
-			QString());
-		pass->move(0, 0);
-		pass->heightValue(
-		) | rpl::on_next([=, rawWrap = wrap.data()](int height) {
-			rawWrap->resize(rawWrap->width(), height);
-		}, pass->lifetime());
-		wrap->widthValue(
-		) | rpl::on_next([=](int width) {
-			pass->resize(width, pass->height());
-		}, pass->lifetime());
-		parent->add(std::move(wrap), st::proxyEditInputPadding);
-		return QPointer<Ui::InputField>(pass);
-	}
 	auto w = object_ptr<Ui::InputField>(
 		parent,
 		st::connectionUserInputField,
@@ -99,6 +80,30 @@ QPointer<Ui::InputField> AddSingleInput(
 	const auto ptr = QPointer<Ui::InputField>(w.data());
 	parent->add(std::move(w), st::proxyEditInputPadding);
 	return ptr;
+}
+
+QPointer<Ui::PasswordInput> AddPasswordInput(
+		not_null<Ui::VerticalLayout*> parent,
+		const QString &label,
+		const QString &placeholder) {
+	AddFieldLabel(parent, label);
+	auto wrap = object_ptr<Ui::RpWidget>(parent);
+	auto pass = Ui::CreateChild<Ui::PasswordInput>(
+		wrap.data(),
+		st::connectionPasswordInputField,
+		rpl::single(placeholder),
+		QString());
+	pass->move(0, 0);
+	pass->heightValue(
+	) | rpl::on_next([=, rawWrap = wrap.data()](int height) {
+		rawWrap->resize(rawWrap->width(), height);
+	}, pass->lifetime());
+	wrap->widthValue(
+	) | rpl::on_next([=](int width) {
+		pass->resize(width, pass->height());
+	}, pass->lifetime());
+	parent->add(std::move(wrap), st::proxyEditInputPadding);
+	return QPointer<Ui::PasswordInput>(pass);
 }
 
 } // namespace
@@ -127,7 +132,7 @@ void ShowProbeBox(
 		return;
 	}
 	show->showBox(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(Tr("3-Stage Connection Test", "3-этапная проверка соединения"));
+		box->setTitle(rpl::single(Tr("3-Stage Connection Test", "3-этапная проверка соединения")));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 
 		const auto label = box->addRow(object_ptr<Ui::FlatLabel>(
@@ -159,7 +164,7 @@ void ShowBatchImportBox(
 		return;
 	}
 	show->showBox(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(Tr("Import VLESS / Xray JSON", "Импорт VLESS / Xray JSON"));
+		box->setTitle(rpl::single(Tr("Import VLESS / Xray JSON", "Импорт VLESS / Xray JSON")));
 
 		box->addRow(object_ptr<Ui::FlatLabel>(
 			box,
@@ -180,7 +185,7 @@ void ShowBatchImportBox(
 		}
 		input->setFocus();
 
-		box->addButton(Tr("Import", "Импорт"), [=] {
+		box->addButton(rpl::single(Tr("Import", "Импорт")), [=] {
 			const auto raw = input->getLastText();
 			const auto parsedList = MTP::Vless::Transport::ParseBatch(raw);
 			int okCount = 0;
@@ -229,7 +234,7 @@ void ShowDiagnosticsBox(
 		return;
 	}
 	show->showBox(Box([=, strict = settings.vlessStrictMode()](not_null<Ui::GenericBox*> box) {
-		box->setTitle(Tr("VLESS Stats & Diagnostics", "Статистика и диагностика VLESS"));
+		box->setTitle(rpl::single(Tr("VLESS Stats & Diagnostics", "Статистика и диагностика VLESS")));
 
 		const auto buildReport = [strict] {
 			const auto ver = MTP::Vless::Transport::GetVersion();
@@ -266,7 +271,7 @@ void ShowDiagnosticsBox(
 			st::boxLabel));
 		label->setSelectable(true);
 
-		box->addLeftButton(Tr("Copy Log", "Копировать"), [=] {
+		box->addLeftButton(rpl::single(Tr("Copy Log", "Копировать")), [=] {
 			QGuiApplication::clipboard()->setText(reportText);
 			show->showToast(Tr("Copied to clipboard", "Скопировано в буфер обмена"));
 		});
@@ -280,7 +285,7 @@ struct EditorPanel::Impl {
 	QString backingJson;
 
 	QPointer<Ui::InputField> name;
-	QPointer<Ui::InputField> uuid;
+	QPointer<Ui::PasswordInput> uuid;
 	QPointer<Ui::InputField> encryption;
 
 	std::shared_ptr<Ui::RadioenumGroup<int>> transportGroup;
@@ -303,7 +308,7 @@ struct EditorPanel::Impl {
 	QPointer<Ui::InputField> alpn;
 	QPointer<Ui::InputField> pcs;
 	QPointer<Ui::InputField> vcn;
-	QPointer<Ui::InputField> pbk;
+	QPointer<Ui::PasswordInput> pbk;
 	QPointer<Ui::InputField> sid;
 	QPointer<Ui::InputField> spx;
 
@@ -341,7 +346,7 @@ EditorPanel::EditorPanel(
 	});
 
 	d->name = AddSingleInput(parent, Tr("Profile Name", "Название профиля"), Tr("Optional remarks", "Необязательно"));
-	d->uuid = AddSingleInput(parent, u"UUID"_q, u"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"_q, true);
+	d->uuid = AddPasswordInput(parent, u"UUID"_q, u"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"_q);
 	d->encryption = AddSingleInput(parent, Tr("Encryption", "Шифрование"), u"none"_q);
 	d->encryption->setText(u"none"_q);
 
@@ -419,7 +424,7 @@ EditorPanel::EditorPanel(
 		object_ptr<Ui::VerticalLayout>(parent)));
 	{
 		const auto rel = d->realityWrap->entity();
-		d->pbk = AddSingleInput(rel, Tr("REALITY Public Key (pbk)", "Публичный ключ REALITY (pbk)"), u"base64url"_q, true);
+		d->pbk = AddPasswordInput(rel, Tr("REALITY Public Key (pbk)", "Публичный ключ REALITY (pbk)"), u"base64url"_q);
 		d->sid = AddSingleInput(rel, Tr("REALITY Short ID (sid)", "Short ID REALITY (sid)"), u"hex"_q);
 		d->spx = AddSingleInput(rel, Tr("REALITY SpiderX (spx)", "SpiderX REALITY (spx)"), u"/"_q);
 	}

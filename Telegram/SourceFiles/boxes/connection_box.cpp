@@ -2536,12 +2536,16 @@ void ProxiesBoxController::ShowApplyConfirmation(
 		} else if (type == Type::Vless) {
 			const auto p = MTP::Vless::Transport::ParseInput(proxy.password);
 			if (!p.name.isEmpty()) {
-				add(p.name, VlessUi::Tr("Profile", "Профиль"));
+				add(p.name, rpl::single(VlessUi::Tr("Profile", "Профиль")));
 			}
-			add(MTP::Vless::Transport::SummaryBadge(p), VlessUi::Tr("Transport", "Транспорт"));
-			add(MTP::Vless::Transport::MaskedUuid(p.uuid), u"UUID"_q);
+			add(
+				MTP::Vless::Transport::SummaryBadge(p),
+				rpl::single(VlessUi::Tr("Transport", "Транспорт")));
+			add(
+				MTP::Vless::Transport::MaskedUuid(p.uuid),
+				rpl::single(u"UUID"_q));
 			if (!p.sni.isEmpty()) {
-				add(p.sni, u"SNI"_q);
+				add(p.sni, rpl::single(u"SNI"_q));
 			}
 		}
 
