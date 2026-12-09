@@ -344,7 +344,7 @@ void SetSuperArchivePassword(
 	SaveNow(session, store);
 }
 
-[[nodiscard]] bool PruneExpiredWriteLocks(
+bool PruneExpiredWriteLocks(
 		not_null<Main::Session*> session,
 		SessionStore &store) {
 	const auto now = base::unixtime::now();
@@ -1028,7 +1028,6 @@ void ShowSelfWriteLocksBox(not_null<Window::SessionController*> controller) {
 					return;
 				}
 				c->show(Ui::MakeConfirmBox({
-					.title = Ayu::Tr("Step 1 of 3", "Шаг 1 из 3"),
 					.text = Ayu::Tr(
 						"You intentionally locked sending messages to \"%1\" (%2).\nAre you sure you want to start unlocking?",
 						"Вы сами запретили себе писать в «%1» (%2).\nВы уверены, что хотите начать разблокировку?"
@@ -1040,6 +1039,7 @@ void ShowSelfWriteLocksBox(not_null<Window::SessionController*> controller) {
 						}
 					},
 					.confirmText = tr::lng_continue(),
+					.title = Ayu::Tr("Step 1 of 3", "Шаг 1 из 3"),
 				}));
 			});
 		}

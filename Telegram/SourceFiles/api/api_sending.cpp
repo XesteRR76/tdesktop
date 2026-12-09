@@ -834,7 +834,7 @@ bool SendDice(MessageToSend &message) {
 	const auto peer = history->peer;
 	const auto session = &history->session();
 	if (Ayu::ChatFeatures::IsWriteLocked(session, peer->id)) {
-		return;
+		return false;
 	}
 	const auto api = &session->api();
 
