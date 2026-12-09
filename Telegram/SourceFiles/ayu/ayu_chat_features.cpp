@@ -44,6 +44,8 @@ This file is part of VlessGram Desktop.
 #include <rpl/variable.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -330,8 +332,11 @@ void SetSuperArchivePassword(
 		not_null<Main::Session*> session,
 		SessionStore &store,
 		const QString &password) {
-	QByteArray salt(kSaltBytes, '\0');
-	base::RandomFill(salt.data(), salt.size());
+	auto saltBytes = std::array<uint8_t, kSaltBytes>();
+	base::RandomFill(saltBytes.data(), saltBytes.size());
+	const auto salt = QByteArray(
+		reinterpret_cast<const char*>(saltBytes.data()),
+		int(saltBytes.size()));
 	store.passwordSalt = salt;
 	store.passwordHash = DerivePasswordKey(password, salt);
 	store.failedAttempts = 0;
@@ -486,8 +491,8 @@ void ShowUnlockStep3Box(
 						"Outgoing message lock removed",
 						"Запрет отправки сообщений снят"));
 					box->closeBox();
-					if (const auto lb = listBox.get()) {
-						lb->closeBox();
+					if (listBox) {
+						listBox->closeBox();
 					}
 					ShowSelfWriteLocksBox(ctrl);
 				}
@@ -1314,7 +1319,7 @@ void ShowSpamChannelsBox(not_null<Window::SessionController*> controller) {
 					.text = Ayu::Tr(
 						"Leave all %1 channels in Spam and clear the list?",
 						"Отписаться от всех (%1) каналов в Спаме и очистить список?"
-					).arg(EnsureStore(&c->session()).spamChannels.size()),
+					).arg(int(EnsureStore(&c->session()).spamChannels.size())),
 					.confirmed = [=](Fn<void()> &&close) {
 						close();
 						if (const auto c2 = weak.get()) {
