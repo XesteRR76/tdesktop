@@ -45,6 +45,12 @@ struct ParsedProfile {
 	QString path;
 	QString mode;
 	QString extraJson;
+	QString fmJson;
+	QString fragMode = u"off"_q;
+	QString fragPackets;
+	QString fragLength;
+	QString fragDelay;
+	QString fragMaxSplit;
 	QString rawJson;
 	QStringList warnings;
 	QString error;

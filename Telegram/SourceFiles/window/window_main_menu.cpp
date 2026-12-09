@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_news_feed.h"
 #include "apiwrap.h"
+#include "ayu/ayu_settings.h"
 #include "base/event_filter.h"
 #include "base/qt_signal_producer.h"
 #include "boxes/about_box.h"
@@ -801,6 +802,20 @@ void MainMenu::setupMenu() {
 	)->setClickedCallback([=] {
 		controller->showSettings();
 	});
+
+	const auto ghostToggle = addAction(
+		rpl::single(Ayu::Tr("Ghost Mode", "Режим призрака")),
+		{ &st::menuIconStealth }
+	)->toggleOn(Ayu::Settings::GhostModeValue());
+	ghostToggle->toggledChanges(
+	) | rpl::on_next([=](bool enabled) {
+		if (enabled != Ayu::Settings::IsGhostModeEnabled()) {
+			Ayu::Settings::SetGhostModeEnabled(
+				enabled,
+				&controller->session());
+			Core::App().saveSettingsDelayed();
+		}
+	}, ghostToggle->lifetime());
 
 	_nightThemeToggle = addAction(
 		tr::lng_menu_night_mode(),

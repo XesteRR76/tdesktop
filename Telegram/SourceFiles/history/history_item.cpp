@@ -7,12 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_item.h"
 
+#include <QtCore/QRegularExpression>
+
 #include "api/api_premium.h"
 #include "api/api_sensitive_content.h"
 #include "api/api_text_entities.h"
 #include "api/api_transcribes.h"
 #include "api/api_updates.h"
 #include "apiwrap.h"
+#include "ayu/ayu_settings.h"
 #include "base/call_delayed.h"
 #include "base/timer_rpl.h"
 #include "base/unixtime.h"
@@ -3526,6 +3529,9 @@ bool HistoryItem::canStopPoll() const {
 }
 
 bool HistoryItem::forbidsForward() const {
+	if (Ayu::Settings::BypassNoForwards()) {
+		return false;
+	}
 	return (_flags & MessageFlag::NoForwards);
 }
 
@@ -4788,7 +4794,85 @@ void HistoryItem::detectTextLinks(
 	}
 }
 
+namespace {
+
+void AddVlessUrlEntities(TextWithEntities &text) {
+	if (text.text.indexOf(u"vless://"_q, 0, Qt::CaseInsensitive) < 0) {
+		return;
+	}
+	static const auto kRe = QRegularExpression(
+		u"vless://[^\\s<>\"']+"_q,
+		QRegularExpression::CaseInsensitiveOption);
+	auto modified = false;
+	auto it = kRe.globalMatch(text.text);
+	while (it.hasNext()) {
+		const auto m = it.next();
+		const auto start = int(m.capturedStart());
+		if (start > 0 && text.text[start - 1].isLetterOrNumber()) {
+			continue;
+		}
+		auto end = int(m.capturedEnd());
+		while (end > start + 8) {
+			const auto ch = text.text[end - 1];
+			if (ch == u'.' || ch == u',' || ch == u';' || ch == u'!' || ch == u'?' || ch == QChar('\0')) {
+				--end;
+			} else if (ch == u')' && !QStringView(text.text).mid(start, end - start).contains(u'(')) {
+				--end;
+			} else {
+				break;
+			}
+		}
+		const auto len = end - start;
+		if (len <= 8) {
+			continue;
+		}
+		auto skip = false;
+		for (auto i = text.entities.begin(); i != text.entities.end();) {
+			const auto eStart = i->offset();
+			const auto eEnd = eStart + i->length();
+			if (eStart < end && start < eEnd) {
+				const auto t = i->type();
+				if (t == EntityType::Url
+					&& i->length() < len
+					&& QStringView(text.text).mid(eStart, i->length()).startsWith(u"vless://"_q, Qt::CaseInsensitive)) {
+					i = text.entities.erase(i);
+					continue;
+				}
+				if (t == EntityType::Url
+					|| t == EntityType::CustomUrl
+					|| t == EntityType::Code
+					|| t == EntityType::Pre
+					|| t == EntityType::Email
+					|| t == EntityType::Phone
+					|| t == EntityType::Mention
+					|| t == EntityType::MentionName
+					|| t == EntityType::Hashtag
+					|| t == EntityType::Cashtag
+					|| t == EntityType::BotCommand
+					|| t == EntityType::BankCard
+					|| t == EntityType::TonAddress) {
+					skip = true;
+					break;
+				}
+			}
+			++i;
+		}
+		if (!skip) {
+			text.entities.push_back(EntityInText(EntityType::Url, start, len));
+			modified = true;
+		}
+	}
+	if (modified) {
+		std::sort(text.entities.begin(), text.entities.end(), [](const EntityInText &a, const EntityInText &b) {
+			return a.offset() < b.offset();
+		});
+	}
+}
+
+} // namespace
+
 void HistoryItem::setText(TextWithEntities textWithEntities) {
+	AddVlessUrlEntities(textWithEntities);
 	detectTextLinks(textWithEntities);
 	setTextValue((_media && _media->consumeMessageText(textWithEntities))
 		? TextWithEntities()

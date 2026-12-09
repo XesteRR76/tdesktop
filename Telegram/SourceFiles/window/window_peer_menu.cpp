@@ -16,6 +16,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_todo_lists.h"
 #include "api/api_updates.h"
 #include "apiwrap.h"
+#include "ayu/ayu_history.h"
+#include "ayu/ayu_settings.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/call_delayed.h"
 #include "base/options.h"
@@ -2013,6 +2015,17 @@ void Filler::fillHistoryActions() {
 	addViewDiscussion();
 	addDirectMessages();
 	addExportChat();
+	if (_peer && (Ayu::Settings::SaveDeletedMessages()
+			|| !Ayu::History::DeletedMessagesFor(
+				&_controller->session(),
+				_peer->id).empty())) {
+		const auto controller = _controller;
+		const auto peerId = _peer->id;
+		_addAction(
+			Ayu::Tr("Deleted Messages", "Архив удалённых"),
+			[=] { Ayu::History::ShowDeletedArchiveBox(controller, peerId); },
+			&st::menuIconArchive);
+	}
 	addTranslate();
 	addReport();
 	addClearHistory();

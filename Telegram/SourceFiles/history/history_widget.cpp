@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_sending.h"
 #include "api/api_unread_things.h"
 #include "apiwrap.h"
+#include "ayu/ayu_settings.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/call_delayed.h"
 #include "base/event_filter.h"
@@ -6020,6 +6021,28 @@ void HistoryWidget::sendVoice(const VoiceToSend &data) {
 		return;
 	}
 
+	static thread_local bool s_voiceConfirmedNow = false;
+	if (!s_voiceConfirmedNow && Ayu::Settings::AskBeforeVoice()) {
+		auto copy = data;
+		controller()->show(Ui::MakeConfirmBox({
+			.text = data.video
+				? Ayu::Tr(
+					"Send this video message?",
+					"Отправить это видеосообщение?")
+				: Ayu::Tr(
+					"Send this voice message?",
+					"Отправить это голосовое сообщение?"),
+			.confirmed = crl::guard(this, [this, copy](Fn<void()> &&close) {
+				close();
+				s_voiceConfirmedNow = true;
+				sendVoice(copy);
+				s_voiceConfirmedNow = false;
+			}),
+			.confirmText = tr::lng_send_button(),
+		}));
+		return;
+	}
+
 	session().api().sendVoiceMessage(
 		data.bytes,
 		data.waveform,
@@ -10522,6 +10545,41 @@ bool HistoryWidget::sendExistingDocument(
 			messageToSend.action.options,
 			withPaymentApproved);
 		if (!checked) {
+			return false;
+		}
+	}
+
+	static thread_local bool s_docConfirmedNow = false;
+	if (!s_docConfirmedNow) {
+		const auto askSticker = document->sticker()
+			&& Ayu::Settings::AskBeforeSticker();
+		const auto askGif = !document->sticker()
+			&& (document->isAnimation() || document->isGifv())
+			&& Ayu::Settings::AskBeforeGif();
+		if (askSticker || askGif) {
+			const auto msgCopy = messageToSend;
+			controller()->show(Ui::MakeConfirmBox({
+				.text = askSticker
+					? Ayu::Tr(
+						"Send this sticker?",
+						"Отправить этот стикер?")
+					: Ayu::Tr(
+						"Send this GIF?",
+						"Отправить этот GIF?"),
+				.confirmed = crl::guard(this, [
+					this,
+					document,
+					msgCopy,
+					localId
+				](Fn<void()> &&close) {
+					close();
+					auto copy = msgCopy;
+					s_docConfirmedNow = true;
+					sendExistingDocument(document, std::move(copy), localId);
+					s_docConfirmedNow = false;
+				}),
+				.confirmText = tr::lng_send_button(),
+			}));
 			return false;
 		}
 	}

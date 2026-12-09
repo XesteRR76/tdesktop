@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_unread_things.h"
 #include "apiwrap.h"
+#include "ayu/ayu_settings.h"
 #include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -615,6 +616,10 @@ void SavedSublist::readTill(
 	if (!IsServerMsgId(tillId)) {
 		return;
 	}
+	if (Ayu::Settings::ShouldBlockReadMessages(_parent->id)
+		&& !Ayu::Settings::ReadLocally()) {
+		return;
+	}
 	if (unreadMark()) {
 		owner().histories().changeSublistUnreadMark(this, false);
 	}
@@ -648,6 +653,12 @@ void SavedSublist::readTill(
 void SavedSublist::sendReadTillRequest() {
 	const auto parentChat = _parent->parentChat();
 	if (!parentChat) {
+		return;
+	}
+	if (Ayu::Settings::ShouldBlockReadMessages(_parent->id, true)) {
+		if (_readRequestTimer.isActive()) {
+			_readRequestTimer.cancel();
+		}
 		return;
 	}
 	if (_readRequestTimer.isActive()) {

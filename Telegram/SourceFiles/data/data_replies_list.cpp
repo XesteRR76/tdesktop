@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_replies_list.h"
 
 #include "apiwrap.h"
+#include "ayu/ayu_settings.h"
 #include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -930,6 +931,10 @@ void RepliesList::readTill(
 	if (!IsServerMsgId(tillId)) {
 		return;
 	}
+	if (Ayu::Settings::ShouldBlockReadMessages(_history->peer->id)
+		&& !Ayu::Settings::ReadLocally()) {
+		return;
+	}
 	const auto was = computeInboxReadTillFull();
 	const auto now = tillId;
 	if (now < was) {
@@ -967,6 +972,9 @@ void RepliesList::readTill(
 void RepliesList::sendReadTillRequest() {
 	if (_readRequestTimer.isActive()) {
 		_readRequestTimer.cancel();
+	}
+	if (Ayu::Settings::ShouldBlockReadMessages(_history->peer->id, true)) {
+		return;
 	}
 	const auto api = &_history->session().api();
 	api->request(base::take(_readRequestId)).cancel();

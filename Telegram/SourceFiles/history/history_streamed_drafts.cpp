@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
+#include "ayu/ayu_settings.h"
 #include "chat_helpers/stickers_lottie.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_changes.h"
@@ -334,6 +335,9 @@ void HistoryStreamedDrafts::notifyStopChanged() {
 }
 
 void HistoryStreamedDrafts::requestStop(MsgId rootId) {
+	if (Ayu::Settings::DontSendTyping()) {
+		return;
+	}
 	const auto randomId = stoppableRandomId(rootId);
 	if (!randomId) {
 		return;

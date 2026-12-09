@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/calls_instance.h"
 
 #include "apiwrap.h"
+#include "ayu/ayu_settings.h"
 #include "base/platform/base_platform_file_utilities.h"
 #include "base/unixtime.h"
 #include "boxes/abstract_box.h" // Ui::show().
@@ -251,6 +252,9 @@ Instance::~Instance() {
 void Instance::startOutgoingCall(
 		not_null<UserData*> user,
 		StartOutgoingCallArgs args) {
+	if (Ayu::Settings::AskBeforeCall()) {
+		args.isConfirmed = false;
+	}
 	if (activateCurrentCall()
 		|| (!args.isConfirmed && activateUnconfirmedCall(user))) {
 		return;
@@ -427,6 +431,10 @@ void Instance::confirmLeaveCurrent(
 					: tr::lng_group_call_leave_to_other_sure)(tr::now),
 				tr::lng_group_call_leave(tr::now));
 		}
+	} else if (Ayu::Settings::AskBeforeCall() && show) {
+		askConfirmation(
+			Ayu::Tr("Start or join this call?", "Начать или войти в звонок?"),
+			tr::lng_call_start(tr::now));
 	} else {
 		confirmed(args);
 	}

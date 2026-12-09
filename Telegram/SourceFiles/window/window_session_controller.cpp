@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_cloud_password.h"
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
+#include "ayu/ayu_settings.h"
 #include "boxes/peers/add_bot_to_chat_box.h"
 #include "boxes/peers/community_box.h"
 #include "boxes/peers/edit_peer_info_box.h"
@@ -2124,6 +2125,11 @@ void SessionController::setupScreenshotProtection() {
 				| rpl::map(!rpl::mappers::_1))
 			: (rpl::single(false) | rpl::type_erased);
 	}) | rpl::flatten_latest(), lifetime());
+
+	Core::App().screenshotProtection().addContentReason(
+		widget(),
+		Ayu::Settings::StreamerModeValue(),
+		lifetime());
 }
 
 void SessionController::setupShortcuts() {

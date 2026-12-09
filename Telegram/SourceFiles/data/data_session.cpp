@@ -13,6 +13,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_text_entities.h"
 #include "api/api_user_names.h"
 #include "apiwrap.h"
+#include "ayu/ayu_history.h"
+#include "ayu/ayu_settings.h"
 #include "base/platform/base_platform_info.h"
 #include "base/call_delayed.h"
 #include "base/options.h"
@@ -3138,12 +3140,16 @@ void Session::updateEditedMessage(const MTPMessage &data) {
 	if (existing->isLocalUpdateMedia() && data.type() == mtpc_message) {
 		updateExistingMessage(data.c_message());
 	}
+	QString oldText;
+	QString oldMedia;
+	Ayu::History::CaptureEditBefore(existing, oldText, oldMedia);
 	data.match([](const MTPDmessageEmpty &) {
 	}, [&](const MTPDmessageService &data) {
 		existing->applyEdition(data);
 	}, [&](const auto &data) {
 		existing->applyEdition(HistoryMessageEdition(_session, data));
 	});
+	Ayu::History::RecordEditAfter(existing, oldText, oldMedia);
 }
 
 void Session::processMessages(
@@ -3420,10 +3426,20 @@ void Session::processMessagesDeleted(
 	for (const auto &messageId : data) {
 		const auto i = list ? list->find(messageId.v) : Messages::iterator();
 		if (list && i != list->end()) {
-			const auto history = i->second->history();
+			const auto item = i->second;
+			const auto history = item->history();
 			history->rememberDeletedMessage(messageId.v);
-			toDestroy.push_back(i->second);
-			historiesToCheck.emplace(history);
+			if (Ayu::Settings::SaveDeletedMessages()
+				&& item->isRegular()
+				&& !item->isService()
+				&& !item->isSponsored()) {
+				Ayu::History::RecordDeleted(_session, item);
+				notifyItemDataChange(item);
+				requestItemViewRefresh(item);
+			} else {
+				toDestroy.push_back(item);
+				historiesToCheck.emplace(history);
+			}
 		} else if (affected) {
 			affected->unknownMessageDeleted(messageId.v);
 		}
@@ -3447,9 +3463,18 @@ void Session::processNonChannelMessagesDeleted(const QVector<MTPint> &data) {
 	auto historiesToCheck = base::flat_set<not_null<History*>>();
 	for (const auto &messageId : data) {
 		if (const auto item = nonChannelMessage(messageId.v)) {
-			const auto history = item->history();
-			toDestroy.push_back(item);
-			historiesToCheck.emplace(history);
+			if (Ayu::Settings::SaveDeletedMessages()
+				&& item->isRegular()
+				&& !item->isService()
+				&& !item->isSponsored()) {
+				Ayu::History::RecordDeleted(_session, item);
+				notifyItemDataChange(item);
+				requestItemViewRefresh(item);
+			} else {
+				const auto history = item->history();
+				toDestroy.push_back(item);
+				historiesToCheck.emplace(history);
+			}
 		}
 	}
 	if (!toDestroy.empty()) {

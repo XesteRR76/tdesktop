@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_premium.h"
 #include "api/api_sensitive_content.h"
 #include "apiwrap.h"
+#include "ayu/ayu_settings.h"
 #include "base/platform/base_platform_info.h"
 #include "base/call_delayed.h"
 #include "boxes/keys_legend.h"
@@ -46,6 +47,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_checked_action.h"
 #include "settings/cloud_password/settings_cloud_password_input.h"
 #include "settings/sections/settings_advanced.h"
+#include "settings/sections/settings_ayu.h"
 #include "settings/sections/settings_business.h"
 #include "settings/sections/settings_calls.h"
 #include "settings/sections/settings_chat.h"
@@ -388,6 +390,17 @@ void BuildSectionButtons(SectionBuilder &builder) {
 		.targetSection = PrivacySecurityId(),
 		.icon = { &st::menuIconLock },
 		.keywords = { u"security"_q, u"passcode"_q, u"password"_q, u"2fa"_q },
+	});
+
+	builder.addButton({
+		.id = u"main/ayu"_q,
+		.title = rpl::single(Ayu::Tr("AyuGram & Privacy", "AyuGram и Приватность")),
+		.icon = { &st::menuIconStealth },
+		.onClick = [=] { showOther(AyuId()); },
+		.keywords = {
+			u"ayu"_q, u"ghost"_q, u"stealth"_q, u"deleted"_q, u"history"_q,
+			u"ads"_q, u"streamer"_q,
+		},
 	});
 
 	builder.addSectionButton({

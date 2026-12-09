@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "apiwrap.h"
 
+#include "ayu/ayu_settings.h"
 #include "api/api_attached_stickers.h"
 #include "api/api_authorizations.h"
 #include "api/api_blocked_peers.h"
@@ -1514,7 +1515,24 @@ void ApiWrap::migrateFail(not_null<PeerData*> peer, const QString &error) {
 
 void ApiWrap::markContentsRead(
 		const base::flat_set<not_null<HistoryItem*>> &items) {
+	auto allowed = base::flat_set<not_null<HistoryItem*>>();
+	for (const auto &item : items) {
+		if (!Ayu::Settings::ShouldBlockReadMessages(
+				item->history()->peer->id)) {
+			allowed.emplace(item);
+		} else if (Ayu::Settings::ReadLocally()) {
+			item->markContentsRead(true);
+		}
+	}
+	if (allowed.empty()) {
+		return;
+	}
 	auto markedIds = QVector<MTPint>();
+	auto channelMarkedIds = base::flat_map<
+		not_null<ChannelData*>,
+		QVector<MTPint>>();
+	markedIds.reserve(allowed.size());
+	for (const auto &item : allowed) {
 	auto channelMarkedIds = base::flat_map<
 		not_null<ChannelData*>,
 		QVector<MTPint>>();
@@ -1545,6 +1563,12 @@ void ApiWrap::markContentsRead(
 }
 
 void ApiWrap::markContentsRead(not_null<HistoryItem*> item) {
+	if (Ayu::Settings::ShouldBlockReadMessages(item->history()->peer->id)) {
+		if (Ayu::Settings::ReadLocally()) {
+			item->markContentsRead(true);
+		}
+		return;
+	}
 	if (!item->markContentsRead(true) || !item->isRegular()) {
 		return;
 	}
@@ -3992,6 +4016,11 @@ mtpRequestId ApiWrap::requestGlobalMedia(
 }
 
 void ApiWrap::sendAction(const SendAction &action) {
+	if (!action.options.scheduled
+		&& !action.options.shortcutId
+		&& !action.replaceMediaOf) {
+		Ayu::Settings::AllowReadAfterSend(action.history->peer->id);
+	}
 	if (!action.options.scheduled
 		&& !action.options.shortcutId
 		&& !action.replaceMediaOf) {

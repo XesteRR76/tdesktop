@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
+#include "ayu/ayu_history.h"
+#include "ayu/ayu_settings.h"
 #include "base/random.h"
 #include "base/unixtime.h"
 #include "core/application.h"
@@ -266,6 +268,10 @@ void Histories::readInboxTill(
 	DEBUG_LOG(("Reading: readInboxTill %1, force %2."
 		).arg(tillId.bare
 		).arg(Logs::b(force)));
+	if (Ayu::Settings::ShouldBlockReadMessages(history->peer->id)
+		&& !Ayu::Settings::ReadLocally()) {
+		return;
+	}
 
 	const auto syncGuard = gsl::finally([&] {
 		DEBUG_LOG(("Reading: in guard, unread %1."
@@ -734,6 +740,12 @@ void Histories::sendReadRequests() {
 		if (!state.willReadTill) {
 			DEBUG_LOG(("Reading: skipping zero till."));
 			continue;
+		} else if (Ayu::Settings::ShouldBlockReadMessages(
+				history->peer->id,
+				true)) {
+			state.willReadTill = 0;
+			state.willReadWhen = 0;
+			continue;
 		} else if (state.willReadWhen <= now) {
 			DEBUG_LOG(("Reading: sending with till %1."
 				).arg(state.willReadTill.bare));
@@ -1062,6 +1074,7 @@ void Histories::deleteMessages(const MessageIdsList &ids, bool revoke) {
 		const auto history = item->history();
 		const auto wasLast = (history->lastMessage() == item);
 		const auto wasInChats = (history->chatListMessage() == item);
+		Ayu::History::EraseDeleted(&session(), item->fullId());
 		item->destroy();
 
 		if (wasLast || wasInChats) {

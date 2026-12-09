@@ -19,6 +19,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_transcribes.h"
 #include "api/api_who_reacted.h"
 #include "apiwrap.h"
+#include "ayu/ayu_history.h"
+#include "ayu/ayu_settings.h"
 #include "base/platform/base_platform_info.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/call_delayed.h"
@@ -1406,6 +1408,20 @@ void AddMessageActions(
 			request.item);
 	}
 	AddSelectionAction(menu, request, list);
+	if (request.item
+		&& request.selectedItems.empty()
+		&& Ayu::History::HasEditHistory(request.item)) {
+		const auto owner = &request.item->history()->owner();
+		const auto itemId = request.item->fullId();
+		menu->addAction(
+			Ayu::Tr("Edit History", "История изменений"),
+			[=] {
+				if (const auto item = owner->message(itemId)) {
+					Ayu::History::ShowEditHistoryBox(list->controller(), item);
+				}
+			},
+			&st::menuIconEdit);
+	}
 	if (request.item && request.selectedItems.empty()) {
 		AddEphemeralAboutAction(menu, request.item);
 	}

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_chat_participants.h"
 #include "api/api_sensitive_content.h"
 #include "apiwrap.h"
+#include "ayu/ayu_settings.h"
 #include "base/crc32hash.h"
 #include "base/unixtime.h"
 #include "core/application.h"
@@ -1785,6 +1786,9 @@ void PeerData::processTopics(const MTPVector<MTPForumTopic> &topics) {
 }
 
 bool PeerData::allowsForwarding() const {
+	if (Ayu::Settings::BypassNoForwards()) {
+		return true;
+	}
 	if (const auto user = asUser()) {
 		return user->allowsForwarding();
 	} else if (const auto channel = asChannel()) {

@@ -169,6 +169,41 @@ ParsedProfile DecodeNormalizedJson(const QString &jsonText) {
 			p.extraJson = extraVal.toString();
 		}
 	}
+	if (obj.contains(u"fm"_q) && !obj.value(u"fm"_q).isNull()) {
+		const auto fmVal = obj.value(u"fm"_q);
+		if (fmVal.isObject()) {
+			const auto fmObj = fmVal.toObject();
+			p.fmJson = QString::fromUtf8(
+				QJsonDocument(fmObj).toJson(QJsonDocument::Compact));
+			if (fmObj.size() == 1 && fmObj.contains(u"tcp"_q) && fmObj.value(u"tcp"_q).isArray()) {
+				const auto tcp = fmObj.value(u"tcp"_q).toArray();
+				if (tcp.size() == 1 && tcp[0].isObject()) {
+					const auto item = tcp[0].toObject();
+					if (item.value(u"type"_q).toString().compare(u"fragment"_q, Qt::CaseInsensitive) == 0
+							&& item.size() <= 2) {
+						p.fragMode = u"fragment"_q;
+						const auto s = item.value(u"settings"_q).toObject();
+						const auto readField = [&](const QString &k) {
+							const auto v = s.value(k);
+							return v.isString() ? v.toString() : QString();
+						};
+						p.fragPackets = readField(u"packets"_q);
+						p.fragLength = readField(u"length"_q);
+						p.fragDelay = readField(u"delay"_q);
+						p.fragMaxSplit = readField(u"maxSplit"_q);
+					}
+				}
+			}
+			if (p.fragMode == u"off"_q && !fmObj.isEmpty()) {
+				p.fragMode = u"custom"_q;
+			}
+		} else if (fmVal.isString()) {
+			p.fmJson = fmVal.toString();
+			if (!p.fmJson.trimmed().isEmpty()) {
+				p.fragMode = u"custom"_q;
+			}
+		}
+	}
 	if (obj.contains(u"warnings"_q) && obj.value(u"warnings"_q).isArray()) {
 		for (const auto &item : obj.value(u"warnings"_q).toArray()) {
 			const auto w = item.toString().trimmed();
@@ -599,10 +634,14 @@ QString Transport::SummaryBadge(const ParsedProfile &p) {
 	const auto sec = (p.security.compare(u"reality"_q, Qt::CaseInsensitive) == 0)
 		? u"REALITY"_q
 		: u"TLS"_q;
+	auto badge = net + u" · "_q + sec;
 	if (!p.flow.isEmpty()) {
-		return net + u" · "_q + sec + u" · "_q + p.flow;
+		badge += u" · "_q + p.flow;
 	}
-	return net + u" · "_q + sec;
+	if (p.fragMode != u"off"_q) {
+		badge += u" · frag"_q;
+	}
+	return badge;
 }
 
 QString Transport::MaskedUuid(const QString &uuid) {

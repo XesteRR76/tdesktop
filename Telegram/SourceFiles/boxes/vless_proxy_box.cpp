@@ -293,11 +293,14 @@ struct EditorPanel::Impl {
 	std::shared_ptr<Ui::RadioenumGroup<int>> flowGroup;
 	std::shared_ptr<Ui::RadioenumGroup<int>> modeGroup;
 	std::shared_ptr<Ui::RadioenumGroup<int>> fpGroup;
+	std::shared_ptr<Ui::RadioenumGroup<int>> fragGroup;
 
 	QPointer<Ui::SlideWrap<Ui::VerticalLayout>> tcpWrap;
 	QPointer<Ui::SlideWrap<Ui::VerticalLayout>> xhttpWrap;
 	QPointer<Ui::SlideWrap<Ui::VerticalLayout>> tlsWrap;
 	QPointer<Ui::SlideWrap<Ui::VerticalLayout>> realityWrap;
+	QPointer<Ui::SlideWrap<Ui::VerticalLayout>> fragFieldsWrap;
+	QPointer<Ui::SlideWrap<Ui::VerticalLayout>> fmRawWrap;
 
 	QPointer<Ui::InputField> xhttpHost;
 	QPointer<Ui::InputField> xhttpPath;
@@ -311,6 +314,11 @@ struct EditorPanel::Impl {
 	QPointer<Ui::PasswordInput> pbk;
 	QPointer<Ui::InputField> sid;
 	QPointer<Ui::InputField> spx;
+	QPointer<Ui::InputField> fragPackets;
+	QPointer<Ui::InputField> fragLength;
+	QPointer<Ui::InputField> fragDelay;
+	QPointer<Ui::InputField> fragMaxSplit;
+	QPointer<Ui::InputField> fmRaw;
 
 	QPointer<Ui::FlatLabel> warningLabel;
 	QPointer<Ui::FlatLabel> errorLabel;
@@ -429,6 +437,31 @@ EditorPanel::EditorPanel(
 		d->spx = AddSingleInput(rel, Tr("REALITY SpiderX (spx)", "SpiderX REALITY (spx)"), u"/"_q);
 	}
 
+	AddFieldLabel(parent, Tr("Fragmentation (FinalMask)", "Фрагментация (FinalMask)"));
+	d->fragGroup = std::make_shared<Ui::RadioenumGroup<int>>(0);
+	parent->add(object_ptr<Ui::Radioenum<int>>(parent, d->fragGroup, 0, Tr("Off", "Выкл")), st::proxyEditTypePadding);
+	parent->add(object_ptr<Ui::Radioenum<int>>(parent, d->fragGroup, 1, u"Fragment"_q), st::proxyEditTypePadding);
+	parent->add(object_ptr<Ui::Radioenum<int>>(parent, d->fragGroup, 2, Tr("Custom FinalMask JSON", "Свой FinalMask JSON")), st::proxyEditTypePadding);
+
+	d->fragFieldsWrap = parent->add(object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+		parent,
+		object_ptr<Ui::VerticalLayout>(parent)));
+	{
+		const auto fr = d->fragFieldsWrap->entity();
+		d->fragPackets = AddSingleInput(fr, Tr("Packets (e.g. tlshello, 1-3)", "Пакеты (напр. tlshello, 1-3)"), u"tlshello"_q);
+		d->fragLength = AddSingleInput(fr, Tr("Fragment length (e.g. 6-12)", "Длина фрагмента (напр. 6-12)"), u"6-12"_q);
+		d->fragDelay = AddSingleInput(fr, Tr("Fragment delay ms (e.g. 0)", "Задержка мс (напр. 0)"), u"0"_q);
+		d->fragMaxSplit = AddSingleInput(fr, Tr("Max split (e.g. 6-12)", "Макс. разбиений (maxSplit)"), u"6-12"_q);
+	}
+
+	d->fmRawWrap = parent->add(object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+		parent,
+		object_ptr<Ui::VerticalLayout>(parent)));
+	{
+		const auto fmr = d->fmRawWrap->entity();
+		d->fmRaw = AddSingleInput(fmr, Tr("FinalMask JSON (fm)", "FinalMask JSON (fm)"), u"{\"tcp\":[{\"type\":\"fragment\",...}]}"_q);
+	}
+
 	d->warningLabel = parent->add(
 		object_ptr<Ui::FlatLabel>(parent, QString(), st::boxDividerLabel),
 		st::proxyAboutPadding);
@@ -443,13 +476,50 @@ EditorPanel::EditorPanel(
 	const auto refreshVisibility = [=] {
 		const bool isXhttp = (d->transportGroup->current() == 1);
 		const bool isReality = (d->securityGroup->current() == 1);
+		const int fragMode = d->fragGroup->current();
 		d->tcpWrap->toggle(!isXhttp, anim::type::instant);
 		d->xhttpWrap->toggle(isXhttp, anim::type::instant);
 		d->tlsWrap->toggle(!isReality, anim::type::instant);
 		d->realityWrap->toggle(isReality, anim::type::instant);
+		d->fragFieldsWrap->toggle(fragMode == 1, anim::type::instant);
+		d->fmRawWrap->toggle(fragMode == 2, anim::type::instant);
 	};
 	d->transportGroup->setChangedCallback([=](int) { refreshVisibility(); });
 	d->securityGroup->setChangedCallback([=](int) { refreshVisibility(); });
+	d->fragGroup->setChangedCallback([=](int val) {
+		if (val == 1
+				&& d->fragPackets->getLastText().trimmed().isEmpty()
+				&& d->fragLength->getLastText().trimmed().isEmpty()
+				&& d->fragDelay->getLastText().trimmed().isEmpty()
+				&& d->fragMaxSplit->getLastText().trimmed().isEmpty()) {
+			d->fragPackets->setText(u"tlshello"_q);
+			d->fragLength->setText(u"6-12"_q);
+			d->fragDelay->setText(u"0"_q);
+			d->fragMaxSplit->setText(u"6-12"_q);
+		} else if (val == 2 && d->fmRaw->getLastText().trimmed().isEmpty()) {
+			QJsonObject s;
+			const auto addIf = [&](const QString &k, const QPointer<Ui::InputField> &f) {
+				const auto t = f->getLastText().trimmed();
+				if (!t.isEmpty()) s.insert(k, t);
+			};
+			addIf(u"packets"_q, d->fragPackets);
+			addIf(u"length"_q, d->fragLength);
+			addIf(u"delay"_q, d->fragDelay);
+			addIf(u"maxSplit"_q, d->fragMaxSplit);
+			if (!s.isEmpty()) {
+				QJsonObject item;
+				item.insert(u"type"_q, u"fragment"_q);
+				item.insert(u"settings"_q, s);
+				QJsonArray arr;
+				arr.append(item);
+				QJsonObject fmObj;
+				fmObj.insert(u"tcp"_q, arr);
+				d->fmRaw->setText(QString::fromUtf8(
+					QJsonDocument(fmObj).toJson(QJsonDocument::Compact)));
+			}
+		}
+		refreshVisibility();
+	});
 	refreshVisibility();
 
 	parent->add(
@@ -502,6 +572,16 @@ void EditorPanel::loadFromProfile(const MTP::Vless::ParsedProfile &p) {
 	d->pbk->setText(p.pbk);
 	d->sid->setText(p.sid);
 	d->spx->setText(p.spx);
+
+	int fragIdx = 0;
+	if (p.fragMode == u"fragment"_q) fragIdx = 1;
+	else if (p.fragMode == u"custom"_q) fragIdx = 2;
+	d->fragGroup->setValue(fragIdx);
+	d->fragPackets->setText(p.fragPackets);
+	d->fragLength->setText(p.fragLength);
+	d->fragDelay->setText(p.fragDelay);
+	d->fragMaxSplit->setText(p.fragMaxSplit);
+	d->fmRaw->setText(p.fmJson);
 
 	if (!p.warnings.isEmpty()) {
 		d->warningLabel->setText(p.warnings.join('\n'));
@@ -607,6 +687,49 @@ MTP::ProxyData EditorPanel::buildProxyData(const QString &host, uint32 port) {
 		}
 		putOpt(u"pcs"_q, d->pcs->getLastText());
 		putOpt(u"vcn"_q, d->vcn->getLastText());
+	}
+
+	const int fragIdx = d->fragGroup->current();
+	if (fragIdx == 1) {
+		QJsonObject settings;
+		const auto putS = [&](const QString &k, const QPointer<Ui::InputField> &f) {
+			const auto t = f->getLastText().trimmed();
+			if (!t.isEmpty()) {
+				settings.insert(k, t);
+			}
+		};
+		putS(u"packets"_q, d->fragPackets);
+		putS(u"length"_q, d->fragLength);
+		putS(u"delay"_q, d->fragDelay);
+		putS(u"maxSplit"_q, d->fragMaxSplit);
+		if (settings.isEmpty()) {
+			obj.remove(u"fm"_q);
+		} else {
+			QJsonObject mask;
+			mask.insert(u"type"_q, u"fragment"_q);
+			mask.insert(u"settings"_q, settings);
+			QJsonArray tcpArr;
+			tcpArr.append(mask);
+			QJsonObject fmObj;
+			fmObj.insert(u"tcp"_q, tcpArr);
+			obj.insert(u"fm"_q, fmObj);
+		}
+	} else if (fragIdx == 2) {
+		const auto fmStr = d->fmRaw->getLastText().trimmed();
+		if (fmStr.isEmpty()) {
+			obj.remove(u"fm"_q);
+		} else {
+			QJsonParseError perr;
+			const auto fdoc = QJsonDocument::fromJson(fmStr.toUtf8(), &perr);
+			if (perr.error != QJsonParseError::NoError || !fdoc.isObject()) {
+				d->errorLabel->setText(Tr("Invalid JSON in FinalMask (fm) field", "Некорректный JSON в поле FinalMask (fm)"));
+				d->errorLabel->show();
+				return MTP::ProxyData();
+			}
+			obj.insert(u"fm"_q, fdoc.object());
+		}
+	} else {
+		obj.remove(u"fm"_q);
 	}
 
 	const auto compact = QString::fromUtf8(
