@@ -1533,11 +1533,6 @@ void ApiWrap::markContentsRead(
 		QVector<MTPint>>();
 	markedIds.reserve(allowed.size());
 	for (const auto &item : allowed) {
-	auto channelMarkedIds = base::flat_map<
-		not_null<ChannelData*>,
-		QVector<MTPint>>();
-	markedIds.reserve(items.size());
-	for (const auto &item : items) {
 		if (!item->markContentsRead(true) || !item->isRegular()) {
 			continue;
 		}

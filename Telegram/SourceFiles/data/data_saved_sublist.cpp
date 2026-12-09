@@ -616,7 +616,7 @@ void SavedSublist::readTill(
 	if (!IsServerMsgId(tillId)) {
 		return;
 	}
-	if (Ayu::Settings::ShouldBlockReadMessages(_parent->id)
+	if (Ayu::Settings::ShouldBlockReadMessages(sublistPeer()->id)
 		&& !Ayu::Settings::ReadLocally()) {
 		return;
 	}
@@ -655,7 +655,7 @@ void SavedSublist::sendReadTillRequest() {
 	if (!parentChat) {
 		return;
 	}
-	if (Ayu::Settings::ShouldBlockReadMessages(_parent->id, true)) {
+	if (Ayu::Settings::ShouldBlockReadMessages(sublistPeer()->id, true)) {
 		if (_readRequestTimer.isActive()) {
 			_readRequestTimer.cancel();
 		}

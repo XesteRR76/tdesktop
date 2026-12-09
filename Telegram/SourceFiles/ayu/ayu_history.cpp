@@ -588,30 +588,25 @@ void ShowDeletedArchiveBox(
 			return;
 		}
 
+		const auto weakBox = base::make_weak(box);
 		box->addLeftButton(
 			rpl::single(Ayu::Tr("Clear", "Очистить")),
 			[=] {
 				if (const auto ctrl = weak.get()) {
-					const auto clearConfirm = Box([=](not_null<Ui::GenericBox*> cbox) {
-						cbox->addRow(
-							object_ptr<Ui::FlatLabel>(
-								cbox,
-								Ayu::Tr(
-									"Delete all saved entries in this archive?",
-									"Удалить все сохранённые записи из этого архива?"),
-								st::boxLabel),
-							st::boxPadding);
-						cbox->addButton(
-							tr::lng_box_delete(),
-							[=] {
-								ClearDeleted(session, filterPeerId);
-								cbox->closeBox();
-								box->closeBox();
-							},
-							st::attentionBoxButton);
-						cbox->addButton(tr::lng_cancel(), [=] { cbox->closeBox(); });
-					});
-					ctrl->show(clearConfirm);
+					ctrl->show(Ui::MakeConfirmBox({
+						.text = Ayu::Tr(
+							"Delete all saved entries in this archive?",
+							"Удалить все сохранённые записи из этого архива?"),
+						.confirmed = [=](Fn<void()> &&close) {
+							close();
+							ClearDeleted(session, filterPeerId);
+							if (const auto strongBox = weakBox.get()) {
+								strongBox->closeBox();
+							}
+						},
+						.confirmText = tr::lng_box_delete(),
+						.confirmStyle = &st::attentionBoxButton,
+					}));
 				}
 			});
 
