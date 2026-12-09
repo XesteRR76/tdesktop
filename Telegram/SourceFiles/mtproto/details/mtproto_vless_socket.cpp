@@ -27,7 +27,7 @@ void VlessSocket::connectToHost(const QString &address, int port) {
 
 	if (_proxy.password.trimmed().isEmpty() || address.isEmpty() || port <= 0) {
 		_state = State::Connecting;
-		const auto weak = QPointer<VlessSocket>(this);
+		const auto weak = QPointer<QObject>(this);
 		QMetaObject::invokeMethod(this, [this, weak] {
 			if (weak) {
 				failSocket(u"Invalid VLESS configuration or target"_q);
@@ -47,7 +47,7 @@ void VlessSocket::connectToHost(const QString &address, int port) {
 			handleCoreEvents(events);
 		});
 	if (!_control) {
-		const auto weak = QPointer<VlessSocket>(this);
+		const auto weak = QPointer<QObject>(this);
 		QMetaObject::invokeMethod(this, [this, weak] {
 			if (weak) {
 				failSocket(u"Failed to start VLESS dial"_q);
@@ -192,7 +192,7 @@ void VlessSocket::handleCoreEvents(uint32_t events) {
 	if (_state == State::Disconnected || _state == State::Error || !_control) {
 		return;
 	}
-	const auto weak = QPointer<VlessSocket>(this);
+	const auto weak = QPointer<QObject>(this);
 
 	if ((events & VLESS_EVENT_CONNECTED) && (_state == State::Connecting)) {
 		_state = State::Connected;
