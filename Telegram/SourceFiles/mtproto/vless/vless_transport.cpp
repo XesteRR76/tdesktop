@@ -420,23 +420,14 @@ ParsedProfile Transport::ParseInput(const QString &input) {
 	const auto utf8 = trimmed.toUtf8();
 	QString outJson;
 	std::vector<char> errBuf(4096, '\0');
-	const auto rc = trimmed.startsWith('{')
-		? CallGrowString([&](char *buf, int32_t cap) {
-			return vless_core_validate_config(
-				utf8.constData(),
-				buf,
-				cap,
-				errBuf.data(),
-				int32_t(errBuf.size()));
-		}, outJson)
-		: CallGrowString([&](char *buf, int32_t cap) {
-			return vless_core_parse_link(
-				utf8.constData(),
-				buf,
-				cap,
-				errBuf.data(),
-				int32_t(errBuf.size()));
-		}, outJson);
+	const auto rc = CallGrowString([&](char *buf, int32_t cap) {
+		return vless_core_validate_config(
+			utf8.constData(),
+			buf,
+			cap,
+			errBuf.data(),
+			int32_t(errBuf.size()));
+	}, outJson);
 	const auto errText = QString::fromUtf8(errBuf.data());
 	if (rc != VLESS_OK || outJson.isEmpty()) {
 		ParsedProfile fail;
