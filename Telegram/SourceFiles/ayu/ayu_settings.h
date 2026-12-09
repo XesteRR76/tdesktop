@@ -75,9 +75,16 @@ void SetBypassNoForwards(bool value);
 [[nodiscard]] rpl::producer<> SettingsChanges();
 
 void AllowReadAfterSend(PeerId peer);
+void AllowManualRead(PeerId peer);
 [[nodiscard]] bool ShouldBlockReadMessages(
 	PeerId peer,
 	bool consumeAllowed = false);
+
+void ScheduleForceOffline(Main::Session *session);
+void UnloadSession(Main::Session *session);
+
+[[nodiscard]] bool KeepBackgroundAntiDelete();
+void SetKeepBackgroundAntiDelete(bool value);
 
 } // namespace Settings
 } // namespace Ayu

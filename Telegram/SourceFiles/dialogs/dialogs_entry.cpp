@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_entry.h"
 
+#include "ayu/ayu_chat_features.h"
 #include "base/options.h"
 #include "base/unixtime.h"
 #include "core/application.h"
@@ -52,6 +53,10 @@ uint64 PinnedDialogPos(int pinnedIndex) {
 
 uint64 UnreadOnTopDialogPos(uint64 sortKeyByDate) {
 	return sortKeyByDate | 0x8000000000000000ULL;
+}
+
+uint64 BottomPinnedDialogPos(int order) {
+	return uint64(std::clamp(100000 - order, 1, 99999));
 }
 
 base::options::toggle OptionUnreadOnTop({
@@ -247,6 +252,13 @@ int Entry::lookupPinnedIndex(FilterId filterId) const {
 }
 
 uint64 Entry::computeSortPosition(FilterId filterId) const {
+	if (const auto history = asHistory()) {
+		if (const auto bottomOrder = Ayu::ChatFeatures::BottomPinOrder(
+				&session(),
+				history->peer->id)) {
+			return BottomPinnedDialogPos(bottomOrder);
+		}
+	}
 	const auto index = lookupPinnedIndex(filterId);
 	return index ? PinnedDialogPos(index) : _sortKeyByDate;
 }

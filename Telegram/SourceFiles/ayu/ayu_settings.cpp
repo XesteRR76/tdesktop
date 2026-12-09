@@ -4,7 +4,9 @@ This file is part of VlessGram Desktop.
 #include "ayu/ayu_settings.h"
 
 #include "api/api_updates.h"
+#include "apiwrap.h"
 #include "base/flat_map.h"
+#include "base/timer.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "lang/lang_instance.h"
@@ -17,6 +19,8 @@ This file is part of VlessGram Desktop.
 #include <rpl/map.h>
 #include <rpl/then.h>
 
+#include <memory>
+
 namespace Ayu {
 namespace {
 
@@ -24,11 +28,12 @@ constexpr auto kKeyDontReadMessages = "ayu_ghost_dont_read_messages";
 constexpr auto kKeyDontReadStories = "ayu_ghost_dont_read_stories";
 constexpr auto kKeyDontSendOnline = "ayu_ghost_dont_send_online";
 constexpr auto kKeyDontSendTyping = "ayu_ghost_dont_send_typing";
-constexpr auto kKeyMarkReadAfterSend = "ayu_ghost_mark_read_after_send";
+constexpr auto kKeyMarkReadAfterSend = "ayu_ghost_mark_read_after_send_v2";
 constexpr auto kKeyReadLocally = "ayu_ghost_read_locally";
 constexpr auto kKeyGhostMask = "ayu_ghost_master_mask";
 
 constexpr auto kKeySaveDeletedMessages = "ayu_save_deleted_messages";
+constexpr auto kKeyKeepBackgroundAntiDelete = "ayu_bg_antidelete_tray";
 constexpr auto kKeyShowDeletedMark = "ayu_show_deleted_mark";
 constexpr auto kKeySaveMessagesHistory = "ayu_save_messages_history";
 
@@ -58,6 +63,18 @@ base::flat_map<PeerId, crl::time> &AllowedReadPeers() {
 	return peers;
 }
 
+base::flat_map<PeerId, crl::time> &ManualReadPeers() {
+	static auto peers = base::flat_map<PeerId, crl::time>();
+	return peers;
+}
+
+base::flat_map<not_null<Main::Session*>, std::unique_ptr<base::Timer>> &ForceOfflineTimers() {
+	static auto timers = base::flat_map<
+		not_null<Main::Session*>,
+		std::unique_ptr<base::Timer>>();
+	return timers;
+}
+
 void WriteBool(std::string_view key, bool value) {
 	Core::App().settings().writePref<bool>(key, value);
 	ChangesStream().fire({});
@@ -75,6 +92,10 @@ void WriteBool(std::string_view key, bool value) {
 void RefreshOnlineIfNeeded(Main::Session *session) {
 	if (session) {
 		session->updates().updateOnline();
+		if (Settings::DontSendOnline()) {
+			session->api().request(
+				MTPaccount_UpdateStatus(MTP_boolTrue())).send();
+		}
 	}
 }
 
@@ -123,7 +144,7 @@ void SetDontSendTyping(bool value) {
 }
 
 bool MarkReadAfterSend() {
-	return Core::App().settings().readPref<bool>(kKeyMarkReadAfterSend, true);
+	return Core::App().settings().readPref<bool>(kKeyMarkReadAfterSend, false);
 }
 
 void SetMarkReadAfterSend(bool value) {
@@ -286,9 +307,29 @@ void AllowReadAfterSend(PeerId peer) {
 	AllowedReadPeers()[peer] = crl::now() + 10 * crl::time(1000);
 }
 
+void AllowManualRead(PeerId peer) {
+	if (!peer) {
+		return;
+	}
+	ManualReadPeers()[peer] = crl::now() + 10 * crl::time(1000);
+}
+
 bool ShouldBlockReadMessages(PeerId peer, bool consumeAllowed) {
 	if (!DontReadMessages()) {
 		return false;
+	}
+	if (peer) {
+		auto &manual = ManualReadPeers();
+		const auto m = manual.find(peer);
+		if (m != manual.end()) {
+			const auto valid = (crl::now() <= m->second);
+			if (consumeAllowed || !valid) {
+				manual.remove(peer);
+			}
+			if (valid) {
+				return false;
+			}
+		}
 	}
 	if (!peer || !MarkReadAfterSend()) {
 		return true;
@@ -303,6 +344,49 @@ bool ShouldBlockReadMessages(PeerId peer, bool consumeAllowed) {
 		peers.remove(peer);
 	}
 	return !valid;
+}
+
+void ScheduleForceOffline(Main::Session *session) {
+	if (!session || !DontSendOnline()) {
+		return;
+	}
+	const auto ptr = not_null<Main::Session*>(session);
+	auto &timers = ForceOfflineTimers();
+	auto i = timers.find(ptr);
+	if (i == timers.end()) {
+		auto timer = std::make_unique<base::Timer>([ptr] {
+			if (DontSendOnline()) {
+				ptr->api().request(
+					MTPaccount_UpdateStatus(MTP_boolTrue())).send();
+			}
+		});
+		i = timers.emplace(ptr, std::move(timer)).first;
+	}
+	i->second->callOnce(350);
+}
+
+void UnloadSession(Main::Session *session) {
+	if (!session) {
+		return;
+	}
+	const auto ptr = not_null<Main::Session*>(session);
+	auto &timers = ForceOfflineTimers();
+	if (const auto i = timers.find(ptr); i != timers.end()) {
+		if (i->second) {
+			i->second->cancel();
+		}
+		timers.erase(i);
+	}
+}
+
+bool KeepBackgroundAntiDelete() {
+	return Core::App().settings().readPref<bool>(
+		kKeyKeepBackgroundAntiDelete,
+		true);
+}
+
+void SetKeepBackgroundAntiDelete(bool value) {
+	WriteBool(kKeyKeepBackgroundAntiDelete, value);
 }
 
 } // namespace Settings

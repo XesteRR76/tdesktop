@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_premium.h"
 #include "apiwrap.h"
+#include "ayu/ayu_chat_features.h"
 #include "base/call_delayed.h"
 #include "base/qthelp_url.h"
 #include "base/random.h"
@@ -999,6 +1000,9 @@ ShareBox::Inner::Inner(
 		for (const auto &row : list->all()) {
 			if (const auto history = row->history()) {
 				if (!history->peer->isSelf()
+					&& !Ayu::ChatFeatures::IsHiddenFromMainList(
+						_descriptor.session,
+						history->peer->id)
 					&& (history->asForum()
 						|| IsCommunity(history->peer)
 						|| _descriptor.filterCallback(history))) {

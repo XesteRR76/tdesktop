@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_news_feed.h"
 #include "apiwrap.h"
+#include "ayu/ayu_chat_features.h"
 #include "ayu/ayu_settings.h"
 #include "base/event_filter.h"
 #include "base/qt_signal_producer.h"
@@ -816,6 +817,13 @@ void MainMenu::setupMenu() {
 			Core::App().saveSettingsDelayed();
 		}
 	}, ghostToggle->lifetime());
+
+	addAction(
+		rpl::single(Ayu::Tr("Spam (bot channels)", "Спам (каналы ботов)")),
+		{ &st::menuIconChannel }
+	)->setClickedCallback([=] {
+		Ayu::ChatFeatures::ShowSpamChannelsBox(controller);
+	});
 
 	_nightThemeToggle = addAction(
 		tr::lng_menu_night_mode(),

@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_feed_events.h"
 #include "api/api_read_metrics.h"
 #include "apiwrap.h"
+#include "ayu/ayu_chat_features.h"
 #include "base/platform/base_platform_info.h"
 #include "base/qt/qt_common_adapters.h"
 #include "base/call_delayed.h"
@@ -4720,14 +4721,18 @@ void InnerWidget::refreshFilterResults() {
 	const auto append = [&](not_null<IndexedList*> list) {
 		const auto results = list->filtered(words);
 		auto top = filteredHeight();
-		auto i = _filterResults.insert(
-			end(_filterResults),
-			begin(results),
-			end(results));
-		for (const auto e = end(_filterResults); i != e; ++i) {
-			i->top = top;
-			i->row->recountHeight(_narrowRatio, _filterId);
-			top += i->row->height();
+		for (const auto &row : results) {
+			if (const auto h = row->history()) {
+				if (Ayu::ChatFeatures::IsHiddenFromMainList(
+						&session(),
+						h->peer->id)) {
+					continue;
+				}
+			}
+			row->recountHeight(_narrowRatio, _filterId);
+			_filterResults.emplace_back(row);
+			_filterResults.back().top = top;
+			top += row->height();
 		}
 	};
 	if (_searchState.filterChatsList() && !words.isEmpty()) {
@@ -4756,6 +4761,11 @@ void InnerWidget::refreshFilterResults() {
 }
 
 void InnerWidget::appendToFiltered(Key key) {
+	if (const auto h = key.owningHistory()) {
+		if (Ayu::ChatFeatures::IsSuperArchived(&session(), h->peer->id)) {
+			return;
+		}
+	}
 	for (const auto &row : _filterResults) {
 		if (row.key() == key) {
 			return;
@@ -5148,6 +5158,10 @@ void InnerWidget::searchReceived(
 		? _searchState.inChat
 		: Key(_openedForum->history());
 	if (inject
+		&& !(inject->history()
+			&& Ayu::ChatFeatures::IsSuperArchived(
+				&session(),
+				inject->history()->peer->id))
 		&& (globalSearch
 			|| !_searchState.inChat
 			|| inject->history() == _searchState.inChat.history())) {
@@ -5165,6 +5179,9 @@ void InnerWidget::searchReceived(
 	auto &results = toPreview ? _previewResults : _searchResults;
 	for (const auto &item : messages) {
 		const auto history = item->history();
+		if (Ayu::ChatFeatures::IsSuperArchived(&session(), history->peer->id)) {
+			continue;
+		}
 		if (toPreview || !uniquePeers || !hasHistoryInResults(history)) {
 			const auto index = int(results.size());
 			const auto repaint = toPreview
@@ -5201,9 +5218,14 @@ void InnerWidget::peerSearchReceived(Api::PeerSearchResult result) {
 	_peerSearchResults.reserve(result.peers.size()
 		+ result.sponsored.size());
 	for	(const auto &peer : result.my) {
-		appendToFiltered(peer->owner().history(peer));
+		if (!Ayu::ChatFeatures::IsSuperArchived(&session(), peer->id)) {
+			appendToFiltered(peer->owner().history(peer));
+		}
 	}
 	const auto inlist = [&](not_null<PeerData*> peer) {
+		if (Ayu::ChatFeatures::IsSuperArchived(&session(), peer->id)) {
+			return true;
+		}
 		if (const auto history = peer->owner().historyLoaded(peer)) {
 			// Skip existing chats.
 			return history->inChatList();

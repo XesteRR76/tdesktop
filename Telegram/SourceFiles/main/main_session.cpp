@@ -11,7 +11,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_updates.h"
 #include "api/api_user_privacy.h"
 #include "apiwrap.h"
+#include "ayu/ayu_chat_features.h"
 #include "ayu/ayu_history.h"
+#include "ayu/ayu_settings.h"
 #include "base/unixtime.h"
 #include "calls/calls_instance.h"
 #include "chat_helpers/stickers_dice_pack.h"
@@ -325,6 +327,8 @@ QByteArray Session::validTmpPassword() const {
 
 // Can be called only right before ~Session.
 void Session::finishLogout() {
+	Ayu::ChatFeatures::UnloadSession(this);
+	Ayu::Settings::UnloadSession(this);
 	Ayu::History::UnloadSession(this);
 	Wallet::CloseWallet(this);
 	unlockTerms();
@@ -335,6 +339,8 @@ void Session::finishLogout() {
 }
 
 Session::~Session() {
+	Ayu::ChatFeatures::UnloadSession(this);
+	Ayu::Settings::UnloadSession(this);
 	Ayu::History::UnloadSession(this);
 	Wallet::CloseWallet(this);
 	unlockTerms();

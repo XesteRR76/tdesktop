@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_common.h"
 #include "apiwrap.h"
+#include "ayu/ayu_settings.h"
 #include "base/event_filter.h"
 #include "base/unixtime.h"
 #include "boxes/abstract_box.h"
@@ -998,6 +999,10 @@ void SetupUnreadMentionsMenu(
 			return;
 		}
 		const auto peer = thread->peer();
+		if (Ayu::Settings::ShouldBlockReadMessages(peer->id)) {
+			done();
+			return;
+		}
 		const auto topic = thread->asTopic();
 		const auto rootId = topic ? topic->rootId() : 0;
 		using Flag = MTPmessages_ReadMentions::Flag;
@@ -1041,6 +1046,10 @@ void SetupUnreadReactionsMenu(
 		const auto topic = thread->asTopic();
 		const auto sublist = thread->asSublist();
 		const auto peer = thread->peer();
+		if (Ayu::Settings::ShouldBlockReadMessages(peer->id)) {
+			done();
+			return;
+		}
 		const auto rootId = topic ? topic->rootId() : 0;
 		using Flag = MTPmessages_ReadReactions::Flag;
 		peer->session().api().request(MTPmessages_ReadReactions(

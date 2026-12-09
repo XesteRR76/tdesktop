@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_todo_lists.h"
 #include "api/api_updates.h"
 #include "apiwrap.h"
+#include "ayu/ayu_chat_features.h"
 #include "ayu/ayu_history.h"
 #include "ayu/ayu_settings.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -363,6 +364,7 @@ private:
 	void addBoostChat();
 	void addToggleFee();
 	void addSetPersonalChannel();
+	void addVlessChatActions(bool includeReadAction);
 
 	[[nodiscard]] bool skipCreateActions() const;
 	[[nodiscard]] SendMenu::Details createSendMenuDetails() const;
@@ -883,7 +885,15 @@ void Filler::addToggleArchive() {
 			? tr::lng_archived_remove(tr::now)
 			: tr::lng_archived_add(tr::now);
 	};
+	const auto controller = _controller;
 	const auto toggle = [=, show = _controller->uiShow()] {
+		if (base::IsShiftPressed()
+			|| Ayu::ChatFeatures::IsSuperArchived(
+				&history->session(),
+				peer->id)) {
+			Ayu::ChatFeatures::PromptToggleSuperArchive(controller, peer);
+			return;
+		}
 		ToggleHistoryArchived(show, history, !isArchived());
 	};
 	const auto archiveAction = _addAction(
@@ -896,6 +906,69 @@ void Filler::addToggleArchive() {
 		Data::HistoryUpdate::Flag::Folder
 	) | rpl::map(label);
 	SetActionText(archiveAction, std::move(actionText));
+}
+
+void Filler::addVlessChatActions(bool includeReadAction) {
+	if (_topic
+		|| !_peer
+		|| _sublist
+		|| _request.section == Section::SubsectionTabsMenu) {
+		return;
+	}
+	const auto peer = _peer;
+	const auto controller = _controller;
+	const auto session = &controller->session();
+
+	const auto bottomPinned = Ayu::ChatFeatures::IsBottomPinned(
+		session,
+		peer->id);
+	_addAction(
+		bottomPinned
+			? Ayu::Tr("Unpin from Bottom", "Открепить снизу")
+			: Ayu::Tr("Pin to Bottom", "Закрепить внизу"),
+		[=] { Ayu::ChatFeatures::ToggleBottomPin(controller, peer); },
+		bottomPinned ? &st::menuIconUnpin : &st::menuIconPin);
+
+	if (!peer->isSelf()
+		&& !peer->isBroadcast()
+		&& !Ayu::ChatFeatures::IsWriteLocked(session, peer->id)) {
+		_addAction(
+			Ayu::Tr("Forbid sending messages", "Запретить отправку сообщений"),
+			[=] { Ayu::ChatFeatures::ShowWriteLockPickerBox(controller, peer); },
+			&st::menuIconBlock);
+	}
+
+	if (const auto channel = peer->asChannel(); channel && channel->isBroadcast()) {
+		const auto inSpam = Ayu::ChatFeatures::IsSpamChannel(
+			session,
+			channel->id);
+		_addAction(
+			inSpam
+				? Ayu::Tr("Remove from Spam", "Убрать из Спама")
+				: (!channel->amIn()
+					? Ayu::Tr("Subscribe in Spam", "Подписаться в Спам")
+					: Ayu::Tr(
+						"Move to Spam (bot channels)",
+						"В Спам (каналы ботов)")),
+			[=] { Ayu::ChatFeatures::ToggleSpamChannel(controller, channel); },
+			&st::menuIconChannel);
+	}
+
+	if (includeReadAction && Ayu::Settings::DontReadMessages()) {
+		const auto history = _request.key.history()
+			? _request.key.history()
+			: peer->owner().history(peer).get();
+		if (history) {
+			_addAction(
+				Ayu::Tr("Mark as read (on server)", "Прочитать (на сервере)"),
+				[=] {
+					Ayu::Settings::AllowManualRead(history->peer->id);
+					history->owner().histories().readInbox(history);
+					Ayu::Settings::ScheduleForceOffline(&history->session());
+				},
+				&st::menuIconMarkRead);
+		}
+	}
 }
 
 void Filler::addClearHistory() {
@@ -1956,6 +2029,15 @@ void Filler::fillContextMenuActions() {
 	const auto channel = history ? history->peer->asChannel() : nullptr;
 	if (channel && !channel->amIn() && !history->inChatList()) {
 		addNewWindow(false);
+		if (channel->isBroadcast()) {
+			const auto controller = _controller;
+			_addAction(
+				Ayu::ChatFeatures::IsSpamChannel(&controller->session(), channel->id)
+					? Ayu::Tr("Remove from Spam", "Убрать из Спама")
+					: Ayu::Tr("Subscribe in Spam", "Подписаться в Спам"),
+				[=] { Ayu::ChatFeatures::ToggleSpamChannel(controller, channel); },
+				&st::menuIconChannel);
+		}
 		return;
 	}
 	addNewWindow();
@@ -1963,6 +2045,7 @@ void Filler::fillContextMenuActions() {
 	addHidePromotion();
 	addToggleArchive();
 	addTogglePin();
+	addVlessChatActions(true);
 	if (ViewProfileInChatsListContextMenu.value()) {
 		addInfo();
 	}
@@ -1987,6 +2070,15 @@ void Filler::fillSearchResultMenuActions() {
 	const auto channel = history ? history->peer->asChannel() : nullptr;
 	if (!history
 		|| (channel && !channel->amIn() && !history->inChatList())) {
+		if (channel && channel->isBroadcast()) {
+			const auto controller = _controller;
+			_addAction(
+				Ayu::ChatFeatures::IsSpamChannel(&controller->session(), channel->id)
+					? Ayu::Tr("Remove from Spam", "Убрать из Спама")
+					: Ayu::Tr("Subscribe in Spam", "Подписаться в Спам"),
+				[=] { Ayu::ChatFeatures::ToggleSpamChannel(controller, channel); },
+				&st::menuIconChannel);
+		}
 		return;
 	} else if (!history->folderKnown()) {
 		history->owner().histories().requestDialogEntry(history);
@@ -1995,6 +2087,7 @@ void Filler::fillSearchResultMenuActions() {
 	addToggleArchive();
 	addToggleMuteSubmenu(false);
 	addToggleFolder();
+	addVlessChatActions(false);
 }
 
 void Filler::fillHistoryActions() {
@@ -2015,6 +2108,7 @@ void Filler::fillHistoryActions() {
 	addViewDiscussion();
 	addDirectMessages();
 	addExportChat();
+	addVlessChatActions(true);
 	if (_peer && (Ayu::Settings::SaveDeletedMessages()
 			|| !Ayu::History::DeletedMessagesFor(
 				&_controller->session(),

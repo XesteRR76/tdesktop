@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_updates.h"
 #include "apiwrap.h"
+#include "ayu/ayu_chat_features.h"
+#include "ayu/ayu_settings.h"
 #include "base/crc32hash.h"
 #include "base/options.h"
 #include "core/application.h"
@@ -506,6 +508,7 @@ bool MainWindow::hideNoQuit() {
 	if (Core::Quitting()) {
 		return false;
 	}
+	Ayu::ChatFeatures::LockAllSuperArchives();
 	const auto workMode = Core::App().settings().workMode();
 	using Mode = Core::Settings::WorkMode;
 	if (workMode == Mode::TrayOnly || workMode == Mode::WindowAndTray) {
@@ -525,6 +528,17 @@ bool MainWindow::hideNoQuit() {
 		closeWithoutDestroy();
 	} else if (behavior == Behavior::CloseToTaskbar) {
 		setWindowState(window()->windowState() | Qt::WindowMinimized);
+	} else if (Ayu::Settings::KeepBackgroundAntiDelete()
+		&& Ayu::Settings::SaveDeletedMessages()) {
+		if (!minimizeToTray()) {
+			closeWithoutDestroy();
+		} else {
+			if (const auto controller = sessionController()) {
+				controller->closeNews();
+				controller->clearSectionStack();
+			}
+			return true;
+		}
 	} else {
 		return false;
 	}
@@ -1230,6 +1244,7 @@ bool MainWindow::minimizeToTray() {
 		return false;
 	}
 
+	Ayu::ChatFeatures::LockAllSuperArchives();
 	closeWithoutDestroy();
 	controller().updateIsActiveBlur();
 	updateGlobalMenu();

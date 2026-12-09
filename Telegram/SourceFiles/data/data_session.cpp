@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_text_entities.h"
 #include "api/api_user_names.h"
 #include "apiwrap.h"
+#include "ayu/ayu_chat_features.h"
 #include "ayu/ayu_history.h"
 #include "ayu/ayu_settings.h"
 #include "base/platform/base_platform_info.h"
@@ -5861,7 +5862,11 @@ void Session::removeChatListEntry(Dialogs::Key key) {
 		.existenceChanged = true
 	});
 	if (_contactsList.contains(key)) {
-		if (!_contactsNoChatsList.contains(key)) {
+		const auto hidden = key.history()
+			&& Ayu::ChatFeatures::IsHiddenFromMainList(
+				&session(),
+				key.history()->peer->id);
+		if (!hidden && !_contactsNoChatsList.contains(key)) {
 			_contactsNoChatsList.addByName(key);
 		}
 	}

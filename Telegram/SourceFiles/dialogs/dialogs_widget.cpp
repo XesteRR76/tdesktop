@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_authorizations.h"
 #include "api/api_chat_filters.h"
 #include "apiwrap.h"
+#include "ayu/ayu_chat_features.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/call_delayed.h"
 #include "base/options.h"
@@ -4013,6 +4014,12 @@ QString Widget::validateSearchQuery() {
 void Widget::applySearchUpdate() {
 	auto copy = _searchState;
 	copy.query = validateSearchQuery();
+	if (copy.query.trimmed().compare(u"#superarch!"_q, Qt::CaseInsensitive) == 0) {
+		setSearchQuery(QString());
+		cancelSearch({ .forceFullCancel = true });
+		Ayu::ChatFeatures::PromptOpenSuperArchive(controller());
+		return;
+	}
 	if (Ui::ScreenReaderModeActive() && !copy.query.isEmpty()) {
 		_searchEngaged = true;
 	}

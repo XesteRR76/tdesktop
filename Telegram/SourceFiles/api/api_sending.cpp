@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
+#include "ayu/ayu_chat_features.h"
 #include "base/random.h"
 #include "base/unixtime.h"
 #include "chat_helpers/message_field.h" // ConvertTextTagsToEntities.
@@ -109,6 +110,9 @@ void SendSimpleMedia(SendAction action, MTPInputMedia inputMedia) {
 	const auto history = action.history;
 	const auto peer = history->peer;
 	const auto session = &history->session();
+	if (Ayu::ChatFeatures::IsWriteLocked(session, peer->id)) {
+		return;
+	}
 	const auto api = &session->api();
 
 	action.clearDraft = false;
@@ -202,6 +206,9 @@ void SendExistingMedia(
 	const auto history = message.action.history;
 	const auto peer = history->peer;
 	const auto session = &history->session();
+	if (Ayu::ChatFeatures::IsWriteLocked(session, peer->id)) {
+		return;
+	}
 	const auto api = &session->api();
 	const auto welcomeTemplate = message.action.options.welcomeTemplate;
 
@@ -723,6 +730,11 @@ void SendMusicSelection(
 	if (items.empty()) {
 		return;
 	}
+	if (Ayu::ChatFeatures::IsWriteLocked(
+			&message.action.history->session(),
+			message.action.history->peer->id)) {
+		return;
+	}
 
 	auto caption = TextWithEntities{
 		std::move(message.textWithTags.text),
@@ -821,6 +833,9 @@ bool SendDice(MessageToSend &message) {
 	const auto history = message.action.history;
 	const auto peer = history->peer;
 	const auto session = &history->session();
+	if (Ayu::ChatFeatures::IsWriteLocked(session, peer->id)) {
+		return;
+	}
 	const auto api = &session->api();
 
 	message.textWithTags = TextWithTags();

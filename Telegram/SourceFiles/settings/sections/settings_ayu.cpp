@@ -3,6 +3,7 @@ This file is part of VlessGram Desktop.
 */
 #include "settings/sections/settings_ayu.h"
 
+#include "ayu/ayu_chat_features.h"
 #include "ayu/ayu_history.h"
 #include "ayu/ayu_settings.h"
 #include "core/application.h"
@@ -20,9 +21,12 @@ This file is part of VlessGram Desktop.
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
+#include <crl/crl_time.h>
 #include <rpl/distinct_until_changed.h>
 #include <rpl/map.h>
 #include <rpl/then.h>
+
+#include <utility>
 
 namespace Settings {
 namespace {
@@ -164,6 +168,14 @@ void AyuSection::setupContent() {
 		[] { return Ayu::Settings::SaveMessagesHistory(); },
 		[](bool v) { Ayu::Settings::SetSaveMessagesHistory(v); });
 
+	AddAyuToggle(
+		container,
+		Ayu::Tr(
+			"Keep running in tray for Anti-Delete",
+			"Фоновая работа в трее для Анти-удаления"),
+		[] { return Ayu::Settings::KeepBackgroundAntiDelete(); },
+		[](bool v) { Ayu::Settings::SetKeepBackgroundAntiDelete(v); });
+
 	AddButtonWithIcon(
 		container,
 		rpl::single(Ayu::Tr(
@@ -275,11 +287,62 @@ void AyuSection::setupContent() {
 		[] { return Ayu::Settings::BypassNoForwards(); },
 		[](bool v) { Ayu::Settings::SetBypassNoForwards(v); });
 
-	Ui::AddDividerText(
+	Ui::AddSkip(container);
+	Ui::AddDivider(container);
+	Ui::AddSkip(container);
+
+	Ui::AddSubsectionTitle(
+		container,
+		rpl::single(Ayu::Tr("Chat Controls", "Управление чатами")));
+
+	AddButtonWithIcon(
+		container,
+		rpl::single(Ayu::Tr(
+			"Outgoing Message Locks",
+			"Запреты отправки сообщений")),
+		st::settingsButton,
+		{ &st::menuIconBlock }
+	)->setClickedCallback([=] {
+		Ayu::ChatFeatures::ShowSelfWriteLocksBox(controller);
+	});
+
+	AddButtonWithIcon(
+		container,
+		rpl::single(Ayu::Tr(
+			"Spam (bot channels)",
+			"Спам (каналы ботов)")),
+		st::settingsButton,
+		{ &st::menuIconChannel }
+	)->setClickedCallback([=] {
+		Ayu::ChatFeatures::ShowSpamChannelsBox(controller);
+	});
+
+	const auto infoDivider = Ui::AddDividerText(
 		container,
 		rpl::single(Ayu::Tr(
 			"Deleted messages and edit history are stored encrypted inside your local tdata folder.",
 			"Удалённые сообщения и история изменений сохраняются в зашифрованном локальном хранилище tdata.")));
+
+	const auto secretTrigger = Ui::CreateChild<Ui::AbstractButton>(
+		infoDivider.get());
+	infoDivider->sizeValue(
+	) | rpl::on_next([=](QSize size) {
+		secretTrigger->resize(size);
+		secretTrigger->raise();
+	}, secretTrigger->lifetime());
+	const auto tapState = secretTrigger->lifetime().make_state<
+		std::pair<int, crl::time>>();
+	secretTrigger->setClickedCallback([=] {
+		const auto now = crl::now();
+		if (now - tapState->second > 4000) {
+			tapState->first = 0;
+		}
+		tapState->second = now;
+		if (++tapState->first >= 6) {
+			tapState->first = 0;
+			Ayu::ChatFeatures::PromptOpenSuperArchive(controller);
+		}
+	});
 
 	Ui::ResizeFitChild(this, container);
 }

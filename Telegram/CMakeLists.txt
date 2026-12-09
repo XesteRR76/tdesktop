@@ -273,6 +273,8 @@ PRIVATE
     api/api_websites.h
     api/api_who_reacted.cpp
     api/api_who_reacted.h
+    ayu/ayu_chat_features.cpp
+    ayu/ayu_chat_features.h
     ayu/ayu_history.cpp
     ayu/ayu_history.h
     ayu/ayu_settings.cpp

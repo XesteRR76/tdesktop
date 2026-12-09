@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_sending.h"
 #include "api/api_unread_things.h"
 #include "apiwrap.h"
+#include "ayu/ayu_chat_features.h"
 #include "ayu/ayu_settings.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/call_delayed.h"
@@ -637,6 +638,18 @@ HistoryWidget::HistoryWidget(
 		updateFieldSize();
 		moveFieldControls();
 	}, _send->lifetime());
+
+	Ayu::ChatFeatures::Changes(
+	) | rpl::on_next([=] {
+		if (_peer) {
+			const auto changed = updateCanSendMessage();
+			updateSendRestriction();
+			if (changed) {
+				updateControlsVisibility();
+				updateControlsGeometry();
+			}
+		}
+	}, lifetime());
 
 	_keyboard->sendCommandRequests(
 	) | rpl::on_next([=](Bot::SendCommandRequest r) {
@@ -6000,7 +6013,10 @@ Api::SendAction HistoryWidget::prepareSendAction(
 }
 
 void HistoryWidget::sendVoice(const VoiceToSend &data) {
-	if (!canWriteMessage() || data.bytes.isEmpty() || !_history) {
+	if (!canWriteMessage()
+		|| data.bytes.isEmpty()
+		|| !_history
+		|| (_peer && Ayu::ChatFeatures::IsWriteLocked(&session(), _peer->id))) {
 		return;
 	}
 
@@ -6058,6 +6074,9 @@ void HistoryWidget::sendVoice(const VoiceToSend &data) {
 
 void HistoryWidget::send(Api::SendOptions options) {
 	if (!_history) {
+		return;
+	} else if (_peer && Ayu::ChatFeatures::IsWriteLocked(&session(), _peer->id)) {
+		updateSendRestriction();
 		return;
 	} else if (_editMsgId) {
 		saveEditMessage({});
@@ -8784,6 +8803,13 @@ int HistoryWidget::countAutomaticScrollTop() {
 }
 
 Data::SendError HistoryWidget::computeSendRestriction() const {
+	if (_peer && Ayu::ChatFeatures::IsWriteLocked(&session(), _peer->id)) {
+		return Data::SendError({
+			.text = Ayu::ChatFeatures::FormatWriteLockBanner(
+				&session(),
+				_peer->id),
+		});
+	}
 	if (!_canSendMessages
 		&& _peer->amMonoforumAdmin()
 		&& !_peer->asChannel()->monoforumDisabled()) {
@@ -11329,12 +11355,19 @@ bool HistoryWidget::updateCanSendMessage() {
 	const auto onlyReplies = _peer->amMonoforumAdmin();
 	const auto restrictedOnlyReplies = onlyReplies
 		&& (!_replyTo.messageId || _replyTo.messageId.peer != _peer->id);
-	const auto newCanSendMessages = restrictedOnlyReplies
+	const auto selfWriteLocked = Ayu::ChatFeatures::IsWriteLocked(
+		&session(),
+		_peer->id);
+	const auto newCanSendMessages = selfWriteLocked
+		? false
+		: restrictedOnlyReplies
 		? false
 		: topic
 		? Data::CanSendAnyOf(topic, allWithoutPolls)
 		: Data::CanSendAnyOf(_peer, allWithoutPolls);
-	const auto newCanSendTexts = restrictedOnlyReplies
+	const auto newCanSendTexts = selfWriteLocked
+		? false
+		: restrictedOnlyReplies
 		? false
 		: topic
 		? Data::CanSend(topic, ChatRestriction::SendOther)

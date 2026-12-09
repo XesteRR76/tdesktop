@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_reactions_notify_settings.h"
 #include "api/api_updates.h"
 #include "apiwrap.h"
+#include "ayu/ayu_chat_features.h"
 #include "base/platform/base_platform_info.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/options.h"
@@ -403,6 +404,10 @@ System::SkipState System::computeSkipState(
 		? item->specialNotificationPeer()
 		: notification.reactionOrVoteSender;
 	if (Core::Quitting()) {
+		return { SkipState::Skip };
+	} else if (Ayu::ChatFeatures::IsHiddenFromMainList(
+			&thread->session(),
+			thread->peer()->id)) {
 		return { SkipState::Skip };
 	} else if (!Core::App().settings().notifyFromAll()
 		&& &thread->session().account() != &Core::App().domain().active()) {

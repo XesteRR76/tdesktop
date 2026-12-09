@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_text_entities.h"
 #include "api/api_updates.h"
 #include "apiwrap.h"
+#include "ayu/ayu_chat_features.h"
 #include "base/qt/qt_common_adapters.h"
 #include "base/options.h"
 #include "base/unixtime.h"
@@ -3473,6 +3474,9 @@ bool History::trackUnreadMessages() const {
 }
 
 bool History::shouldBeInChatList() const {
+	if (Ayu::ChatFeatures::IsHiddenFromMainList(&session(), peer->id)) {
+		return false;
+	}
 	if (peer->migrateTo() || !folderKnown()) {
 		return false;
 	} else if (const auto community = peer->asChannel()

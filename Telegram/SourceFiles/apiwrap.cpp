@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "apiwrap.h"
 
+#include "ayu/ayu_chat_features.h"
 #include "ayu/ayu_settings.h"
 #include "api/api_attached_stickers.h"
 #include "api/api_authorizations.h"
@@ -4016,6 +4017,7 @@ void ApiWrap::sendAction(const SendAction &action) {
 		&& !action.replaceMediaOf) {
 		Ayu::Settings::AllowReadAfterSend(action.history->peer->id);
 	}
+	Ayu::Settings::ScheduleForceOffline(_session);
 	if (!action.options.scheduled
 		&& !action.options.shortcutId
 		&& !action.replaceMediaOf) {
@@ -4077,6 +4079,9 @@ FullMsgId ApiWrap::forwardMessages(
 		FnMut<void()> &&successCallback,
 		Fn<void(const MessageIdsList&)> sentCallback) {
 	Expects(!draft.items.empty());
+	if (Ayu::ChatFeatures::IsWriteLocked(_session, action.history->peer->id)) {
+		return {};
+	}
 
 	auto &histories = _session->data().histories();
 
@@ -4488,6 +4493,9 @@ void ApiWrap::sendVoiceMessage(
 		bool video,
 		std::shared_ptr<Media::Encode::VideoSource> videoSource,
 		const SendAction &action) {
+	if (Ayu::ChatFeatures::IsWriteLocked(_session, action.history->peer->id)) {
+		return;
+	}
 	const auto caption = TextWithTags();
 	const auto to = FileLoadTaskOptions(action);
 	_fileLoader->addTask(
@@ -4551,6 +4559,9 @@ void ApiWrap::sendFiles(
 		SendMediaType type,
 		std::shared_ptr<SendingAlbum> album,
 		SendAction action) {
+	if (Ayu::ChatFeatures::IsWriteLocked(_session, action.history->peer->id)) {
+		return;
+	}
 	const auto &ephemeral = _session->ephemeralMessages();
 	if (album && !ephemeral.isEphemeralBotReply(action.replyTo.messageId)) {
 		const auto peer = action.history->peer;
@@ -4976,6 +4987,10 @@ void ApiWrap::sendMessage(
 			callback(sent);
 		}
 	};
+	if (Ayu::ChatFeatures::IsWriteLocked(_session, peer->id)) {
+		report(false);
+		return;
+	}
 
 	auto action = message.action;
 	action.generateLocal = true;
